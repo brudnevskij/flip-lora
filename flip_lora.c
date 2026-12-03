@@ -9,11 +9,13 @@ int32_t flip_lora_app(void* p) {
 
     FURI_LOG_I(TAG, "PROGRAM STARTED");
     sx1262_init();
-    FURI_LOG_I(TAG, "SPX INIT");
+    FURI_LOG_I(TAG, "SX INIT");
     uint32_t start = furi_get_tick();
-    sx1262_reset();
+    bool reset = sx1262_reset();
     uint32_t end = furi_get_tick();
-    FURI_LOG_I(TAG, "SPX RESET, ticks elapsed: %lu", end - start);
+    FURI_LOG_I(TAG, "SX RESET \n ticks elapsed: %lu, \n reset result: %b", end - start, reset);
+    sx1262_deinit();
+    FURI_LOG_I(TAG, "SX DEINIT");
 
     return 0;
 }

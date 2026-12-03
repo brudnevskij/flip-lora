@@ -20,6 +20,11 @@ void sx1262_init(void) {
     furi_hal_gpio_init(busy_pin, GpioModeInput, GpioPullNo, GpioSpeedLow);
 }
 
+void sx1262_deinit(void) {
+    furi_hal_gpio_init(busy_pin, GpioModeAnalog, GpioPullNo, GpioSpeedLow);
+    furi_hal_gpio_init(reset_pin, GpioModeAnalog, GpioPullNo, GpioSpeedLow);
+}
+
 bool sx1262_reset(void) {
     furi_hal_gpio_write(reset_pin, false);
     furi_delay_us(RESET_PULSE_US);
