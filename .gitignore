@@ -1,0 +1,24 @@
+# Build artifacts
+dist/
+build/
+.ufbt/
+.sconsign.dblite
+*.fap
+*.elf
+*.o
+*.d
+
+# IDE
+.vscode/
+.idea/
+.cache/
+compile_commands.json
+
+# Python
+__pycache__/
+.venv/
+
+# Temporary files
+*.swp
+*.bak
+.DS_Store
