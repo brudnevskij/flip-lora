@@ -8,6 +8,8 @@
 #define RESET_TIMEOUT_MS      100
 #define RESET_PULSE_US        100
 #define BUSY_POLL_INTERVAL_US 10
+#define SX1262_CMD_GET_STATUS 0xC0
+#define SPI_TIMEOUT_MS        100
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -48,4 +50,43 @@ bool sx1262_wait_busy(uint32_t timeout_ms) {
     } while(furi_get_tick() - start < timeout_ticks);
 
     return false;
+}
+
+static bool sx1262_transfer(
+    const uint8_t* const tx_buffer,
+    uint8_t* const rx_buffer,
+    uint32_t timeout_ms,
+    size_t size) {
+    if(!tx_buffer || !rx_buffer || size == 0) {
+        return false;
+    }
+
+    if(!sx1262_wait_busy(timeout_ms)) {
+        return false;
+    }
+
+    furi_hal_spi_acquire(spi_bus_handle);
+
+    bool success = furi_hal_spi_bus_trx(spi_bus_handle, tx_buffer, rx_buffer, size, timeout_ms);
+
+    furi_hal_spi_release(spi_bus_handle);
+
+    return success;
+}
+
+bool sx1262_get_status(uint8_t* status) {
+    if(status == NULL) {
+        return false;
+    }
+
+    const uint8_t tx_buffer[2] = {SX1262_CMD_GET_STATUS, 0x00};
+    uint8_t rx_buffer[2] = {0};
+
+    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
+        return false;
+    }
+
+    *status = rx_buffer[1];
+
+    return true;
 }
