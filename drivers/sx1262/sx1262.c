@@ -13,16 +13,20 @@ static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
 //static const GpioPin* const dio1_pin = &gpio_ext_pc1;
 
+static const FuriHalSpiBusHandle* const spi_bus_handle = &furi_hal_spi_bus_handle_external;
+
 void sx1262_init(void) {
     // writing to reset_pin while using
     furi_hal_gpio_write(reset_pin, true);
     furi_hal_gpio_init(reset_pin, GpioModeOutputPushPull, GpioPullNo, GpioSpeedLow);
     furi_hal_gpio_init(busy_pin, GpioModeInput, GpioPullNo, GpioSpeedLow);
+    furi_hal_spi_bus_handle_init(spi_bus_handle);
 }
 
 void sx1262_deinit(void) {
     furi_hal_gpio_init(busy_pin, GpioModeAnalog, GpioPullNo, GpioSpeedLow);
     furi_hal_gpio_init(reset_pin, GpioModeAnalog, GpioPullNo, GpioSpeedLow);
+    furi_hal_spi_bus_handle_deinit(spi_bus_handle);
 }
 
 bool sx1262_reset(void) {
