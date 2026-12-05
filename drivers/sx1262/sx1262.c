@@ -5,11 +5,12 @@
 
 #define TAG "SX1262"
 
-#define RESET_TIMEOUT_MS      100
-#define RESET_PULSE_US        100
-#define BUSY_POLL_INTERVAL_US 10
-#define SX1262_CMD_GET_STATUS 0xC0
-#define SPI_TIMEOUT_MS        100
+#define RESET_TIMEOUT_MS             100
+#define RESET_PULSE_US               100
+#define BUSY_POLL_INTERVAL_US        10
+#define SX1262_CMD_GET_STATUS        0xC0
+#define SPI_TIMEOUT_MS               100
+#define SX1262_CMD_GET_DEVICE_ERRORS 0x17
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -34,6 +35,7 @@ void sx1262_deinit(void) {
 bool sx1262_reset(void) {
     furi_hal_gpio_write(reset_pin, false);
     furi_delay_us(RESET_PULSE_US);
+    furi_delay_ms(3000);
     furi_hal_gpio_write(reset_pin, true);
 
     return sx1262_wait_busy(RESET_TIMEOUT_MS);
@@ -66,6 +68,7 @@ static bool sx1262_transfer(
     }
 
     furi_hal_spi_acquire(spi_bus_handle);
+    furi_delay_ms(3000);
 
     bool success = furi_hal_spi_bus_trx(spi_bus_handle, tx_buffer, rx_buffer, size, timeout_ms);
 
@@ -85,8 +88,34 @@ bool sx1262_get_status(uint8_t* status) {
     if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
         return false;
     }
-
+    FURI_LOG_I(TAG, "RX: 0x%02X 0x%02X", (unsigned int)rx_buffer[0], (unsigned int)rx_buffer[1]);
     *status = rx_buffer[1];
+
+    return true;
+}
+
+bool sx1262_get_device_errors(uint16_t* errors) {
+    if(errors == NULL) {
+        return false;
+    }
+
+    const uint8_t tx_buffer[4] = {SX1262_CMD_GET_DEVICE_ERRORS, 0x00, 0x00, 0x00};
+
+    uint8_t rx_buffer[4] = {0};
+
+    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
+        return false;
+    }
+
+    FURI_LOG_I(
+        TAG,
+        "RX: 0x%02X 0x%02X 0x%02X 0x%02X",
+        (unsigned int)rx_buffer[0],
+        (unsigned int)rx_buffer[1],
+        (unsigned int)rx_buffer[2],
+        (unsigned int)rx_buffer[3]);
+
+    *errors = ((uint16_t)rx_buffer[2] << 8) | rx_buffer[3];
 
     return true;
 }
