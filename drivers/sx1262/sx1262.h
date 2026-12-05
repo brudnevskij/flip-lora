@@ -14,3 +14,9 @@ bool sx1262_get_device_errors(uint16_t* errors);
 bool sx1262_set_tcxo(uint8_t voltage, uint32_t delay);
 bool sx1262_clear_device_errors(void);
 bool sx1262_calibrate(uint8_t mask);
+
+typedef enum {
+    SX1262_STDBY_RC = 0x00,
+    SX1262_STDBY_XOSC = 0x01,
+} Sx1262StandbyMode;
+bool sx1262_set_standby(Sx1262StandbyMode mode);
