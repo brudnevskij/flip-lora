@@ -5,12 +5,23 @@
 
 #define TAG "SX1262"
 
-#define RESET_TIMEOUT_MS             100
-#define RESET_PULSE_US               100
-#define BUSY_POLL_INTERVAL_US        10
-#define SX1262_CMD_GET_STATUS        0xC0
-#define SPI_TIMEOUT_MS               100
-#define SX1262_CMD_GET_DEVICE_ERRORS 0x17
+#define RESET_TIMEOUT_MS       100
+#define RESET_PULSE_US         100
+#define BUSY_POLL_INTERVAL_US  10
+#define SPI_TIMEOUT_MS         100
+#define TCXO_STARTUP_DELAY     0x000280
+// voltage for 1.7 volts
+#define TCXO_VOLTAGE           0x01
+#define SX1262_CALIBRATE_ALL   0x7F
+#define CALIBRATION_TIMEOUT_MS 100
+
+// SPI cmds
+#define SX1262_CMD_GET_DEVICE_ERRORS     0x17
+#define SX1262_CMD_SET_DIO3_AS_TCXO_CTRL 0x97
+#define SX1262_CMD_GET_STATUS            0xC0
+#define SX1262_CMD_CLEAR_DEVICE_ERRORS   0x07
+#define SX1262_CMD_CALIBRATE             0x89
+#define SX1262_CMD_CALIBRATE             0x89
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -118,4 +129,50 @@ bool sx1262_get_device_errors(uint16_t* errors) {
     *errors = ((uint16_t)rx_buffer[2] << 8) | rx_buffer[3];
 
     return true;
+}
+
+bool sx1262_set_tcxo(uint8_t voltage, uint32_t delay) {
+    if(voltage > 0x07 || delay > 0xFFFFFF) {
+        return false;
+    }
+
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_SET_DIO3_AS_TCXO_CTRL,
+        voltage,
+        (uint8_t)(delay >> 16),
+        (uint8_t)(delay >> 8),
+        (uint8_t)delay,
+    };
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
+
+bool sx1262_clear_device_errors(void) {
+    const uint8_t tx_buffer[] = {SX1262_CMD_CLEAR_DEVICE_ERRORS, 0x00, 0x00};
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0x00};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
+
+bool sx1262_calibrate(uint8_t mask) {
+    if(mask & 0x80) {
+        return false;
+    }
+
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_CALIBRATE,
+        mask,
+    };
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
+        return false;
+    }
+
+    furi_delay_us(10);
+
+    return sx1262_wait_busy(CALIBRATION_TIMEOUT_MS);
 }
