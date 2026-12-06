@@ -18,6 +18,8 @@
 #define SX1262_PLL_SHIFT              25
 #define SX1262_REG_LORA_SYNC_WORD_MSB 0x0740
 #define SX1262_REG_LORA_SYNC_WORD_LSB 0x0741
+#define SX1262_REG_IQ_POLARITY        0x0736
+#define SX1262_IQ_POLARITY_MASK       (1U << 2)
 
 // SPI cmds
 #define SX1262_CMD_GET_DEVICE_ERRORS          0x17
@@ -36,6 +38,10 @@
 #define SX1262_CMD_SET_BUFFER_BASE_ADDRESS    0x8F
 #define SX1262_CMD_WRITE_REGISTER             0x0D
 #define SX1262_CMD_READ_REGISTER              0x1D
+#define SX1262_CMD_SET_DIO_IRQ_PARAMS         0x08
+#define SX1262_CMD_GET_IRQ_STATUS             0x12
+#define SX1262_CMD_SET_RX                     0x82
+#define SX1262_CMD_CLEAR_IRQ_STATUS           0x02
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -320,4 +326,81 @@ bool sx1262_set_lora_sync_word(uint16_t sync_word) {
     }
 
     return sx1262_write_register(SX1262_REG_LORA_SYNC_WORD_LSB, (uint8_t)(sync_word & 0xFF));
+}
+
+bool sx1262_fix_iq_polarity(bool invert_iq) {
+    uint8_t value = 0;
+
+    if(!sx1262_read_register(SX1262_REG_IQ_POLARITY, &value)) {
+        return false;
+    }
+
+    if(invert_iq) {
+        value &= ~SX1262_IQ_POLARITY_MASK;
+    } else {
+        value |= SX1262_IQ_POLARITY_MASK;
+    }
+
+    return sx1262_write_register(SX1262_REG_IQ_POLARITY, value);
+}
+
+bool sx1262_set_dio_irq_params(
+    uint16_t irq_mask,
+    uint16_t dio1_mask,
+    uint16_t dio2_mask,
+    uint16_t dio3_mask) {
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_SET_DIO_IRQ_PARAMS,
+        (uint8_t)(irq_mask >> 8),
+        (uint8_t)irq_mask,
+        (uint8_t)(dio1_mask >> 8),
+        (uint8_t)dio1_mask,
+        (uint8_t)(dio2_mask >> 8),
+        (uint8_t)dio2_mask,
+        (uint8_t)(dio3_mask >> 8),
+        (uint8_t)dio3_mask};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
+
+bool sx1262_get_irq_status(uint16_t* irq_status) {
+    if(!irq_status) {
+        return false;
+    }
+
+    const uint8_t tx_buffer[] = {SX1262_CMD_GET_IRQ_STATUS, 0x00, 0x00, 0x00};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
+        return false;
+    }
+
+    *irq_status = ((uint16_t)rx_buffer[2] << 8) | rx_buffer[3];
+
+    return true;
+}
+
+bool sx1262_clear_irq_status(uint16_t irq_mask) {
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_CLEAR_IRQ_STATUS, (uint8_t)(irq_mask >> 8), (uint8_t)irq_mask};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
+
+bool sx1262_set_rx(uint32_t timeout) {
+    if(timeout > 0xFFFFFF) {
+        return false;
+    }
+
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_SET_RX, (uint8_t)(timeout >> 16), (uint8_t)(timeout >> 8), (uint8_t)timeout};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
 }

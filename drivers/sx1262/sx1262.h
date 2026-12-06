@@ -108,3 +108,35 @@ bool sx1262_read_register(uint16_t address, uint8_t* value);
 #define SX1262_LORA_SYNC_WORD_MESHTASTIC 0x24B4
 
 bool sx1262_set_lora_sync_word(uint16_t sync_word);
+
+typedef enum {
+    SX1262_IRQ_NONE = 0x0000,
+    SX1262_IRQ_TX_DONE = 0x0001,
+    SX1262_IRQ_RX_DONE = 0x0002,
+    SX1262_IRQ_PREAMBLE_DETECTED = 0x0004,
+    SX1262_IRQ_SYNC_WORD_VALID = 0x0008,
+    SX1262_IRQ_HEADER_VALID = 0x0010,
+    SX1262_IRQ_HEADER_ERROR = 0x0020,
+    SX1262_IRQ_CRC_ERROR = 0x0040,
+    SX1262_IRQ_CAD_DONE = 0x0080,
+    SX1262_IRQ_CAD_DETECTED = 0x0100,
+    SX1262_IRQ_TIMEOUT = 0x0200,
+    SX1262_IRQ_ALL = 0x03FF,
+} Sx1262Irq;
+
+#define SX1262_RX_SINGLE            0x000000UL
+#define SX1262_RX_CONTINUOUS        0xFFFFFFUL
+#define SX1262_TIMEOUT_TICKS_PER_MS 64UL
+
+bool sx1262_fix_iq_polarity(bool invert_iq);
+
+bool sx1262_set_dio_irq_params(
+    uint16_t irq_mask,
+    uint16_t dio1_mask,
+    uint16_t dio2_mask,
+    uint16_t dio3_mask);
+
+bool sx1262_get_irq_status(uint16_t* irq_status);
+bool sx1262_clear_irq_status(uint16_t irq_mask);
+
+bool sx1262_set_rx(uint32_t timeout);
