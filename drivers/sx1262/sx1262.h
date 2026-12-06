@@ -155,3 +155,5 @@ typedef struct {
 } Sx1262LoraPacketStatus;
 
 bool sx1262_get_lora_packet_status(Sx1262LoraPacketStatus* status);
+
+bool sx1262_get_rssi_inst(float* rssi);

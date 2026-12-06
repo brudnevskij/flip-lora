@@ -48,6 +48,7 @@
 #define SX1262_CMD_GET_RX_BUFFER_STATUS       0x13
 #define SX1262_CMD_READ_BUFFER                0x1E
 #define SX1262_CMD_GET_PACKET_STATUS          0x14
+#define SX1262_CMD_GET_RSSI_INST              0x15
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -469,6 +470,24 @@ bool sx1262_get_lora_packet_status(Sx1262LoraPacketStatus* status) {
     status->rssi = -(float)rx_buffer[2] / 2.0f;
     status->snr = (float)(int8_t)rx_buffer[3] / 4.0f;
     status->signal_rssi = -(float)rx_buffer[4] / 2.0f;
+
+    return true;
+}
+
+bool sx1262_get_rssi_inst(float* rssi) {
+    if(!rssi) {
+        return false;
+    }
+
+    const uint8_t tx_buffer[] = {SX1262_CMD_GET_RSSI_INST, 0x00, 0x00};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
+        return false;
+    }
+
+    *rssi = -(float)rx_buffer[2] / 2.0f;
 
     return true;
 }
