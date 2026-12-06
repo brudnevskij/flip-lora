@@ -30,6 +30,7 @@
 #define SX1262_CMD_CALIBRATE_IMAGE            0x98
 #define SX1262_CMD_SET_PACKET_TYPE            0x8A
 #define SX1262_CMD_SET_RF_FREQUENCY           0x86
+#define SX1262_CMD_SET_MODULATION_PARAMS      0x8B
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -229,6 +230,20 @@ bool sx1262_set_rf_frequency(uint32_t frequency_hz) {
         (uint8_t)(rf_word >> 16),
         (uint8_t)(rf_word >> 8),
         (uint8_t)rf_word};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
+
+#define SX1262_CMD_SET_MODULATION_PARAMS 0x8B
+
+bool sx1262_set_lora_modulation_params(
+    Sx1262LoraSpreadingFactor sf,
+    Sx1262LoraBandwidth bw,
+    Sx1262LoraCodingRate cr,
+    bool ldro) {
+    const uint8_t tx_buffer[] = {SX1262_CMD_SET_MODULATION_PARAMS, sf, bw, cr, ldro ? 0x01 : 0x00};
 
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
 

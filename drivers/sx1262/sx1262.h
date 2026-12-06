@@ -49,3 +49,40 @@ typedef enum {
 bool sx1262_set_packet_type(Sx1262PacketType packet_type);
 
 bool sx1262_set_rf_frequency(uint32_t frequency_hz);
+
+typedef enum {
+    SX1262_LORA_SF5 = 0x05,
+    SX1262_LORA_SF6 = 0x06,
+    SX1262_LORA_SF7 = 0x07,
+    SX1262_LORA_SF8 = 0x08,
+    SX1262_LORA_SF9 = 0x09,
+    SX1262_LORA_SF10 = 0x0A,
+    SX1262_LORA_SF11 = 0x0B,
+    SX1262_LORA_SF12 = 0x0C,
+} Sx1262LoraSpreadingFactor;
+
+typedef enum {
+    SX1262_LORA_BW_7 = 0x00,
+    SX1262_LORA_BW_10 = 0x08,
+    SX1262_LORA_BW_15 = 0x01,
+    SX1262_LORA_BW_20 = 0x09,
+    SX1262_LORA_BW_31 = 0x02,
+    SX1262_LORA_BW_41 = 0x0A,
+    SX1262_LORA_BW_62 = 0x03,
+    SX1262_LORA_BW_125 = 0x04,
+    SX1262_LORA_BW_250 = 0x05,
+    SX1262_LORA_BW_500 = 0x06,
+} Sx1262LoraBandwidth;
+
+typedef enum {
+    SX1262_LORA_CR_4_5 = 0x01,
+    SX1262_LORA_CR_4_6 = 0x02,
+    SX1262_LORA_CR_4_7 = 0x03,
+    SX1262_LORA_CR_4_8 = 0x04,
+} Sx1262LoraCodingRate;
+
+bool sx1262_set_lora_modulation_params(
+    Sx1262LoraSpreadingFactor sf,
+    Sx1262LoraBandwidth bw,
+    Sx1262LoraCodingRate cr,
+    bool ldro);
