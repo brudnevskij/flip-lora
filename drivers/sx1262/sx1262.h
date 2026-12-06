@@ -140,3 +140,18 @@ bool sx1262_get_irq_status(uint16_t* irq_status);
 bool sx1262_clear_irq_status(uint16_t irq_mask);
 
 bool sx1262_set_rx(uint32_t timeout);
+typedef struct {
+    uint8_t payload_length;
+    uint8_t start_pointer;
+} Sx1262RxBufferStatus;
+
+bool sx1262_get_rx_buffer_status(Sx1262RxBufferStatus* status);
+bool sx1262_read_buffer(uint8_t offset, uint8_t* data, uint8_t length);
+
+typedef struct {
+    float rssi;
+    float snr;
+    float signal_rssi;
+} Sx1262LoraPacketStatus;
+
+bool sx1262_get_lora_packet_status(Sx1262LoraPacketStatus* status);
