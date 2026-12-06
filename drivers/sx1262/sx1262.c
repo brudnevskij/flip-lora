@@ -50,7 +50,6 @@ void sx1262_deinit(void) {
 bool sx1262_reset(void) {
     furi_hal_gpio_write(reset_pin, false);
     furi_delay_us(RESET_PULSE_US);
-    furi_delay_ms(3000);
     furi_hal_gpio_write(reset_pin, true);
 
     return sx1262_wait_busy(RESET_TIMEOUT_MS);
@@ -74,22 +73,24 @@ static bool sx1262_transfer(
     uint8_t* const rx_buffer,
     uint32_t timeout_ms,
     size_t size) {
-    if(!tx_buffer || !rx_buffer || size == 0) {
-        return false;
-    }
-
     if(!sx1262_wait_busy(timeout_ms)) {
         return false;
     }
 
-    furi_hal_spi_acquire(spi_bus_handle);
-    furi_delay_ms(3000);
+    furi_hal_spi_acquire(&furi_hal_spi_bus_handle_external);
 
-    bool success = furi_hal_spi_bus_trx(spi_bus_handle, tx_buffer, rx_buffer, size, timeout_ms);
+    bool success = furi_hal_spi_bus_trx(
+        &furi_hal_spi_bus_handle_external, tx_buffer, rx_buffer, size, timeout_ms);
 
-    furi_hal_spi_release(spi_bus_handle);
+    furi_hal_spi_release(&furi_hal_spi_bus_handle_external);
 
-    return success;
+    if(!success) {
+        return false;
+    }
+
+    furi_delay_us(10);
+
+    return sx1262_wait_busy(timeout_ms);
 }
 
 bool sx1262_get_status(uint8_t* status) {
@@ -103,7 +104,6 @@ bool sx1262_get_status(uint8_t* status) {
     if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
         return false;
     }
-    FURI_LOG_I(TAG, "RX: 0x%02X 0x%02X", (unsigned int)rx_buffer[0], (unsigned int)rx_buffer[1]);
     *status = rx_buffer[1];
 
     return true;
@@ -121,14 +121,6 @@ bool sx1262_get_device_errors(uint16_t* errors) {
     if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
         return false;
     }
-
-    FURI_LOG_I(
-        TAG,
-        "RX: 0x%02X 0x%02X 0x%02X 0x%02X",
-        (unsigned int)rx_buffer[0],
-        (unsigned int)rx_buffer[1],
-        (unsigned int)rx_buffer[2],
-        (unsigned int)rx_buffer[3]);
 
     *errors = ((uint16_t)rx_buffer[2] << 8) | rx_buffer[3];
 
@@ -172,13 +164,7 @@ bool sx1262_calibrate(uint8_t mask) {
 
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
 
-    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
-        return false;
-    }
-
-    furi_delay_us(10);
-
-    return sx1262_wait_busy(CALIBRATION_TIMEOUT_MS);
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
 }
 
 bool sx1262_set_standby(Sx1262StandbyMode mode) {
@@ -193,13 +179,7 @@ bool sx1262_set_standby(Sx1262StandbyMode mode) {
 
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
 
-    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
-        return false;
-    }
-
-    furi_delay_us(10);
-
-    return sx1262_wait_busy(SPI_TIMEOUT_MS);
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
 }
 
 bool sx1262_set_dio2_as_rf_switch_ctrl(bool enable) {
@@ -222,24 +202,12 @@ bool sx1262_calibrate_image(Sx1262ImageCalibrationBand band) {
         SX1262_CMD_CALIBRATE_IMAGE, (uint8_t)(band >> 8), (uint8_t)(band & 0xFF)};
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
 
-    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
-        return false;
-    }
-
-    furi_delay_us(10);
-
-    return sx1262_wait_busy(SPI_TIMEOUT_MS);
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
 }
 
 bool sx1262_set_packet_type(Sx1262PacketType packet_type) {
     const uint8_t tx_buffer[] = {SX1262_CMD_SET_PACKET_TYPE, packet_type};
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
 
-    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
-        return false;
-    }
-
-    furi_delay_us(10);
-
-    return sx1262_wait_busy(SPI_TIMEOUT_MS);
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
 }
