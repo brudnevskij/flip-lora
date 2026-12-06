@@ -31,6 +31,9 @@
 #define SX1262_CMD_SET_PACKET_TYPE            0x8A
 #define SX1262_CMD_SET_RF_FREQUENCY           0x86
 #define SX1262_CMD_SET_MODULATION_PARAMS      0x8B
+#define SX1262_CMD_SET_BUFFER_BASE_ADDRESS    0x8F
+#define SX1262_CMD_WRITE_REGISTER             0x0D
+#define SX1262_CMD_READ_REGISTER              0x1D
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -270,4 +273,41 @@ bool sx1262_set_lora_packet_params(
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
 
     return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
+
+bool sx1262_set_buffer_base_address(uint8_t tx_base_address, uint8_t rx_base_address) {
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_SET_BUFFER_BASE_ADDRESS, tx_base_address, rx_base_address};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
+
+bool sx1262_write_register(uint16_t address, uint8_t value) {
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_WRITE_REGISTER, (uint8_t)(address >> 8), (uint8_t)(address & 0xFF), value};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
+
+bool sx1262_read_register(uint16_t address, uint8_t* value) {
+    if(!value) {
+        return false;
+    }
+
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_READ_REGISTER, (uint8_t)(address >> 8), (uint8_t)(address & 0xFF), 0x00, 0x00};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
+        return false;
+    }
+
+    *value = rx_buffer[4];
+
+    return true;
 }

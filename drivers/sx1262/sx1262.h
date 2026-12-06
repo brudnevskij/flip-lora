@@ -98,3 +98,7 @@ bool sx1262_set_lora_packet_params(
     uint8_t payload_length,
     bool crc_enabled,
     bool invert_iq);
+
+bool sx1262_set_buffer_base_address(uint8_t tx_base_address, uint8_t rx_base_address);
+bool sx1262_write_register(uint16_t address, uint8_t value);
+bool sx1262_read_register(uint16_t address, uint8_t* value);
