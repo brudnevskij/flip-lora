@@ -1,5 +1,4 @@
 #include "sx1262.h"
-
 #include <furi.h>
 #include <furi_hal.h>
 
@@ -16,13 +15,16 @@
 #define CALIBRATION_TIMEOUT_MS 100
 
 // SPI cmds
-#define SX1262_CMD_GET_DEVICE_ERRORS     0x17
-#define SX1262_CMD_SET_DIO3_AS_TCXO_CTRL 0x97
-#define SX1262_CMD_GET_STATUS            0xC0
-#define SX1262_CMD_CLEAR_DEVICE_ERRORS   0x07
-#define SX1262_CMD_CALIBRATE             0x89
-#define SX1262_CMD_CALIBRATE             0x89
-#define SX1262_CMD_SET_STANDBY           0x80
+#define SX1262_CMD_GET_DEVICE_ERRORS          0x17
+#define SX1262_CMD_SET_DIO3_AS_TCXO_CTRL      0x97
+#define SX1262_CMD_GET_STATUS                 0xC0
+#define SX1262_CMD_CLEAR_DEVICE_ERRORS        0x07
+#define SX1262_CMD_CALIBRATE                  0x89
+#define SX1262_CMD_CALIBRATE                  0x89
+#define SX1262_CMD_SET_STANDBY                0x80
+#define SX1262_CMD_SET_DIO2_AS_RF_SWITCH_CTRL 0x9D
+#define SX1262_CMD_SET_REGULATOR_MODE         0x96
+#define SX1262_CMD_SET_REGULATOR_MODE         0x96
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -197,4 +199,19 @@ bool sx1262_set_standby(Sx1262StandbyMode mode) {
     furi_delay_us(10);
 
     return sx1262_wait_busy(SPI_TIMEOUT_MS);
+}
+
+bool sx1262_set_dio2_as_rf_switch_ctrl(bool enable) {
+    const uint8_t tx_buffer[] = {SX1262_CMD_SET_DIO2_AS_RF_SWITCH_CTRL, enable ? 0x01 : 0x00};
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
+
+bool sx1262_set_regulator_mode(Sx1262RegulatorMode mode) {
+    const uint8_t tx_buffer[] = {SX1262_CMD_SET_REGULATOR_MODE, mode};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
 }
