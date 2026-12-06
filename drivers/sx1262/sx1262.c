@@ -4,18 +4,20 @@
 
 #define TAG "SX1262"
 
-#define RESET_TIMEOUT_MS           100
-#define RESET_PULSE_US             100
-#define BUSY_POLL_INTERVAL_US      10
-#define SPI_TIMEOUT_MS             100
-#define TCXO_STARTUP_DELAY         0x000280
+#define RESET_TIMEOUT_MS              100
+#define RESET_PULSE_US                100
+#define BUSY_POLL_INTERVAL_US         10
+#define SPI_TIMEOUT_MS                100
+#define TCXO_STARTUP_DELAY            0x000280
 // voltage for 1.7 volts
-#define TCXO_VOLTAGE               0x01
-#define SX1262_CALIBRATE_ALL       0x7F
-#define CALIBRATION_TIMEOUT_MS     100
-#define SX1262_BUSY_GUARD_DELAY_US 10
-#define SX1262_XTAL_FREQ_HZ        32000000ULL
-#define SX1262_PLL_SHIFT           25
+#define TCXO_VOLTAGE                  0x01
+#define SX1262_CALIBRATE_ALL          0x7F
+#define CALIBRATION_TIMEOUT_MS        100
+#define SX1262_BUSY_GUARD_DELAY_US    10
+#define SX1262_XTAL_FREQ_HZ           32000000ULL
+#define SX1262_PLL_SHIFT              25
+#define SX1262_REG_LORA_SYNC_WORD_MSB 0x0740
+#define SX1262_REG_LORA_SYNC_WORD_LSB 0x0741
 
 // SPI cmds
 #define SX1262_CMD_GET_DEVICE_ERRORS          0x17
@@ -310,4 +312,12 @@ bool sx1262_read_register(uint16_t address, uint8_t* value) {
     *value = rx_buffer[4];
 
     return true;
+}
+
+bool sx1262_set_lora_sync_word(uint16_t sync_word) {
+    if(!sx1262_write_register(SX1262_REG_LORA_SYNC_WORD_MSB, (uint8_t)(sync_word >> 8))) {
+        return false;
+    }
+
+    return sx1262_write_register(SX1262_REG_LORA_SYNC_WORD_LSB, (uint8_t)(sync_word & 0xFF));
 }

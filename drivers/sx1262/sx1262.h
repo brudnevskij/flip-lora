@@ -102,3 +102,9 @@ bool sx1262_set_lora_packet_params(
 bool sx1262_set_buffer_base_address(uint8_t tx_base_address, uint8_t rx_base_address);
 bool sx1262_write_register(uint16_t address, uint8_t value);
 bool sx1262_read_register(uint16_t address, uint8_t* value);
+
+#define SX1262_LORA_SYNC_WORD_PRIVATE    0x1424
+#define SX1262_LORA_SYNC_WORD_PUBLIC     0x3444
+#define SX1262_LORA_SYNC_WORD_MESHTASTIC 0x24B4
+
+bool sx1262_set_lora_sync_word(uint16_t sync_word);
