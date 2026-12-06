@@ -4,15 +4,16 @@
 
 #define TAG "SX1262"
 
-#define RESET_TIMEOUT_MS       100
-#define RESET_PULSE_US         100
-#define BUSY_POLL_INTERVAL_US  10
-#define SPI_TIMEOUT_MS         100
-#define TCXO_STARTUP_DELAY     0x000280
+#define RESET_TIMEOUT_MS           100
+#define RESET_PULSE_US             100
+#define BUSY_POLL_INTERVAL_US      10
+#define SPI_TIMEOUT_MS             100
+#define TCXO_STARTUP_DELAY         0x000280
 // voltage for 1.7 volts
-#define TCXO_VOLTAGE           0x01
-#define SX1262_CALIBRATE_ALL   0x7F
-#define CALIBRATION_TIMEOUT_MS 100
+#define TCXO_VOLTAGE               0x01
+#define SX1262_CALIBRATE_ALL       0x7F
+#define CALIBRATION_TIMEOUT_MS     100
+#define SX1262_BUSY_GUARD_DELAY_US 10
 
 // SPI cmds
 #define SX1262_CMD_GET_DEVICE_ERRORS          0x17
@@ -73,6 +74,7 @@ static bool sx1262_transfer(
     uint8_t* const rx_buffer,
     uint32_t timeout_ms,
     size_t size) {
+    // Ensure the radio is ready to accept a command.
     if(!sx1262_wait_busy(timeout_ms)) {
         return false;
     }
@@ -88,8 +90,10 @@ static bool sx1262_transfer(
         return false;
     }
 
-    furi_delay_us(10);
+    // Allow the radio to assert BUSY after NSS goes HIGH.
+    furi_delay_us(SX1262_BUSY_GUARD_DELAY_US);
 
+    // Wait until internal command processing completes.
     return sx1262_wait_busy(timeout_ms);
 }
 
