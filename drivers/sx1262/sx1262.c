@@ -25,6 +25,7 @@
 #define SX1262_CMD_SET_REGULATOR_MODE         0x96
 #define SX1262_CMD_SET_REGULATOR_MODE         0x96
 #define SX1262_CMD_CALIBRATE_IMAGE            0x98
+#define SX1262_CMD_SET_PACKET_TYPE            0x8A
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -219,6 +220,19 @@ bool sx1262_set_regulator_mode(Sx1262RegulatorMode mode) {
 bool sx1262_calibrate_image(Sx1262ImageCalibrationBand band) {
     const uint8_t tx_buffer[] = {
         SX1262_CMD_CALIBRATE_IMAGE, (uint8_t)(band >> 8), (uint8_t)(band & 0xFF)};
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
+        return false;
+    }
+
+    furi_delay_us(10);
+
+    return sx1262_wait_busy(SPI_TIMEOUT_MS);
+}
+
+bool sx1262_set_packet_type(Sx1262PacketType packet_type) {
+    const uint8_t tx_buffer[] = {SX1262_CMD_SET_PACKET_TYPE, packet_type};
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
 
     if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {

@@ -20,12 +20,14 @@ typedef enum {
     SX1262_REGULATOR_LDO = 0x00,
     SX1262_REGULATOR_DCDC = 0x01,
 } Sx1262RegulatorMode;
+
 bool sx1262_set_regulator_mode(Sx1262RegulatorMode mode);
 
 typedef enum {
     SX1262_STDBY_RC = 0x00,
     SX1262_STDBY_XOSC = 0x01,
 } Sx1262StandbyMode;
+
 bool sx1262_set_standby(Sx1262StandbyMode mode);
 
 typedef enum {
@@ -37,3 +39,11 @@ typedef enum {
 } Sx1262ImageCalibrationBand;
 
 bool sx1262_calibrate_image(Sx1262ImageCalibrationBand band);
+
+typedef enum {
+    PACKET_TYPE_GFSK = 0x00,
+    PACKET_TYPE_LORA = 0x01,
+    PACKET_TYPE_FHSS = 0x03
+} Sx1262PacketType;
+
+bool sx1262_set_packet_type(Sx1262PacketType packet_type);
