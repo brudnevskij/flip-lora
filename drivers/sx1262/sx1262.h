@@ -27,3 +27,13 @@ typedef enum {
     SX1262_STDBY_XOSC = 0x01,
 } Sx1262StandbyMode;
 bool sx1262_set_standby(Sx1262StandbyMode mode);
+
+typedef enum {
+    SX1262_IMAGE_430_440 = 0x6B6F,
+    SX1262_IMAGE_470_510 = 0x7581,
+    SX1262_IMAGE_779_787 = 0xC1C5,
+    SX1262_IMAGE_863_870 = 0xD7DB,
+    SX1262_IMAGE_902_928 = 0xE1E9,
+} Sx1262ImageCalibrationBand;
+
+bool sx1262_calibrate_image(Sx1262ImageCalibrationBand band);
