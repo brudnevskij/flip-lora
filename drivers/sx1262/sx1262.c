@@ -14,6 +14,8 @@
 #define SX1262_CALIBRATE_ALL       0x7F
 #define CALIBRATION_TIMEOUT_MS     100
 #define SX1262_BUSY_GUARD_DELAY_US 10
+#define SX1262_XTAL_FREQ_HZ        32000000ULL
+#define SX1262_PLL_SHIFT           25
 
 // SPI cmds
 #define SX1262_CMD_GET_DEVICE_ERRORS          0x17
@@ -27,6 +29,7 @@
 #define SX1262_CMD_SET_REGULATOR_MODE         0x96
 #define SX1262_CMD_CALIBRATE_IMAGE            0x98
 #define SX1262_CMD_SET_PACKET_TYPE            0x8A
+#define SX1262_CMD_SET_RF_FREQUENCY           0x86
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -211,6 +214,22 @@ bool sx1262_calibrate_image(Sx1262ImageCalibrationBand band) {
 
 bool sx1262_set_packet_type(Sx1262PacketType packet_type) {
     const uint8_t tx_buffer[] = {SX1262_CMD_SET_PACKET_TYPE, packet_type};
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
+
+bool sx1262_set_rf_frequency(uint32_t frequency_hz) {
+    const uint32_t rf_word =
+        (uint32_t)(((uint64_t)frequency_hz << SX1262_PLL_SHIFT) / SX1262_XTAL_FREQ_HZ);
+
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_SET_RF_FREQUENCY,
+        (uint8_t)(rf_word >> 24),
+        (uint8_t)(rf_word >> 16),
+        (uint8_t)(rf_word >> 8),
+        (uint8_t)rf_word};
+
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
 
     return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));

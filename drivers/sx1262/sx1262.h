@@ -47,3 +47,5 @@ typedef enum {
 } Sx1262PacketType;
 
 bool sx1262_set_packet_type(Sx1262PacketType packet_type);
+
+bool sx1262_set_rf_frequency(uint32_t frequency_hz);
