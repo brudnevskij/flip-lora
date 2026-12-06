@@ -86,3 +86,15 @@ bool sx1262_set_lora_modulation_params(
     Sx1262LoraBandwidth bw,
     Sx1262LoraCodingRate cr,
     bool ldro);
+
+typedef enum {
+    SX1262_LORA_HEADER_EXPLICIT = 0x00,
+    SX1262_LORA_HEADER_IMPLICIT = 0x01,
+} Sx1262LoraHeaderType;
+
+bool sx1262_set_lora_packet_params(
+    uint16_t preamble_length,
+    Sx1262LoraHeaderType header_type,
+    uint8_t payload_length,
+    bool crc_enabled,
+    bool invert_iq);

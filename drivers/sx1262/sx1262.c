@@ -249,3 +249,25 @@ bool sx1262_set_lora_modulation_params(
 
     return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
 }
+
+#define SX1262_CMD_SET_PACKET_PARAMS 0x8C
+
+bool sx1262_set_lora_packet_params(
+    uint16_t preamble_length,
+    Sx1262LoraHeaderType header_type,
+    uint8_t payload_length,
+    bool crc_enabled,
+    bool invert_iq) {
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_SET_PACKET_PARAMS,
+        (uint8_t)(preamble_length >> 8),
+        (uint8_t)(preamble_length & 0xFF),
+        header_type,
+        payload_length,
+        crc_enabled ? 0x01 : 0x00,
+        invert_iq ? 0x01 : 0x00};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
