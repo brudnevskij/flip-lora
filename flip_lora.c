@@ -1,3 +1,4 @@
+#include "storage/packet_logger.h"
 #include <furi.h>
 #include <furi_hal.h>
 #include <furi_hal_subghz.h>
@@ -717,17 +718,18 @@ static bool flip_lora_process_irq(FlipLoRaState* state, uint16_t irq) {
             (int)packet_status.rssi,
             (int)packet_status.snr);
 
-        // Hex dump.
-        for(size_t offset = 0; offset < rx_status.payload_length; offset += 16) {
-            char hex_line[49] = {0};
-            size_t pos = 0;
+        LoRaPacket packet = {
+            .timestamp = furi_hal_rtc_get_timestamp(),
+            .rssi = packet_status.rssi,
+            .signal_rssi = packet_status.signal_rssi,
+            .snr = packet_status.snr,
+            .payload_size = rx_status.payload_length,
+        };
 
-            for(size_t i = offset; i < rx_status.payload_length && i < offset + 16; i++) {
-                pos += snprintf(
-                    hex_line + pos, sizeof(hex_line) - pos, "%02X ", (unsigned int)payload[i]);
-            }
+        memcpy(packet.payload, payload, packet.payload_size);
 
-            FURI_LOG_I(TAG, "%04X: %s", (unsigned int)offset, hex_line);
+        if(!packet_logger_save(&packet)) {
+            FURI_LOG_E(TAG, "Failed to save packet");
         }
     }
 

@@ -5,7 +5,8 @@ App(
     name="App flip_lora",  # Displayed in menus
     apptype=FlipperAppType.EXTERNAL,
     entry_point="flip_lora_app",
-    stack_size=2 * 1024,
+    stack_size=8192,
+    requires=["gui"],
     fap_category="Examples",
     # Optional values
     # fap_version="0.1",
