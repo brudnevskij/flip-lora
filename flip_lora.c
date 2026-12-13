@@ -47,7 +47,10 @@ int32_t flip_lora_app(void* p) {
         furi_mutex_acquire(state.mutex, FuriWaitForever);
 
         bool running = state.running;
+        bool tx_requested = state.tx_requested;
         FlipLoRaScreen screen = state.screen;
+
+        state.tx_requested = false;
 
         furi_mutex_release(state.mutex);
 
@@ -60,6 +63,17 @@ int32_t flip_lora_app(void* p) {
 
         if(!flip_lora_radio_poll(&state, &redraw)) {
             flip_lora_radio_handle_error(&state);
+            redraw = true;
+        }
+
+        // Process transmission request.
+        if(tx_requested) {
+            const uint8_t payload[] = "Hello from Flipper!";
+
+            if(!flip_lora_radio_transmit(&state, payload, sizeof(payload) - 1)) {
+                FURI_LOG_W(TAG, "TX request failed");
+            }
+
             redraw = true;
         }
 

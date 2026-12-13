@@ -40,42 +40,57 @@ static void flip_lora_draw_main(Canvas* canvas, const FlipLoRaState* state) {
         case FlipLoRaRadioIdle:
             status = "IDLE";
             break;
+
         case FlipLoRaRadioRx:
             status = "RX";
             break;
+
         case FlipLoRaRadioTx:
             status = "TX";
             break;
         }
     }
 
-    canvas_draw_str(canvas, 91, 10, status);
+    canvas_draw_str_aligned(canvas, 126, 10, AlignRight, AlignBottom, status);
 
     canvas_draw_line(canvas, 0, 13, 127, 13);
 
+    // Radio configuration.
     canvas_draw_str(canvas, 2, 23, "869.525 MHz | LF");
 
+    // Packet counters.
     snprintf(
         buffer,
         sizeof(buffer),
-        "Pre:%lu Pkt:%lu",
-        (unsigned long)state->stats.preambles,
-        (unsigned long)state->stats.packets);
+        "RX:%lu TX:%lu",
+        (unsigned long)state->stats.packets,
+        (unsigned long)state->stats.tx_packets);
 
     canvas_draw_str(canvas, 2, 33, buffer);
 
+    // Radio status and signal measurements.
     if(state->error) {
         snprintf(buffer, sizeof(buffer), "Radio error");
     } else if(state->radio_state == FlipLoRaRadioTx) {
         snprintf(buffer, sizeof(buffer), "Transmitting...");
+    } else if(state->radio_state == FlipLoRaRadioIdle) {
+        snprintf(buffer, sizeof(buffer), "Radio idle");
+    } else if(state->stats.packets > 0) {
+        snprintf(
+            buffer,
+            sizeof(buffer),
+            "RSSI:%d SNR:%.1f",
+            (int)state->received.rssi,
+            (double)state->received.snr);
     } else if(state->rssi.valid) {
-        snprintf(buffer, sizeof(buffer), "RSSI: %d dBm", (int)state->rssi.instant);
+        snprintf(buffer, sizeof(buffer), "Live RSSI: %d dBm", (int)state->rssi.instant);
     } else {
         snprintf(buffer, sizeof(buffer), "Measuring...");
     }
 
     canvas_draw_str(canvas, 2, 43, buffer);
 
+    // Error counters and last interrupt.
     snprintf(
         buffer,
         sizeof(buffer),
@@ -85,9 +100,16 @@ static void flip_lora_draw_main(Canvas* canvas, const FlipLoRaState* state) {
 
     canvas_draw_str(canvas, 2, 53, buffer);
 
+    // Footer.
     canvas_draw_line(canvas, 0, 55, 127, 55);
 
-    canvas_draw_str(canvas, 2, 63, "BACK: Exit");
+    if(state->error) {
+        canvas_draw_str(canvas, 2, 63, "BACK: Exit");
+    } else if(state->radio_state == FlipLoRaRadioTx) {
+        canvas_draw_str(canvas, 2, 63, "Sending...");
+    } else {
+        canvas_draw_str(canvas, 2, 63, "OK: Send");
+    }
 
     canvas_draw_str_aligned(canvas, 126, 63, AlignRight, AlignBottom, "RSSI >");
 }
@@ -203,6 +225,10 @@ void flip_lora_input_callback(InputEvent* event, void* context) {
         break;
 
     case InputKeyOk:
+        if(state->screen == FlipLoRaScreenMain && !state->error &&
+           state->radio_state != FlipLoRaRadioTx) {
+            state->tx_requested = true;
+        }
         break;
 
     default:
