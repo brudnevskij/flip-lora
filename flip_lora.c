@@ -1,4 +1,3 @@
-#include "storage/packet_logger.h"
 #include <furi.h>
 #include <furi_hal.h>
 #include <furi_hal_subghz.h>
@@ -13,6 +12,8 @@
 #include <string.h>
 
 #include "drivers/sx1262/sx1262.h"
+#include "storage/packet_logger.h"
+#include <flip_lora.h>
 
 #define TAG "FlipLoRa"
 
@@ -24,8 +25,8 @@
 #define MESHTASTIC_SYNC_WORD    0x24B4
 #define MESHTASTIC_PREAMBLE     16
 
-#define MAX_PAYLOAD_SIZE    255
-#define RX_POLL_INTERVAL_MS 10
+#define MAX_PAYLOAD_SIZE       255
+#define RADIO_POLL_INTERVAL_MS 10
 
 #define RSSI_SAMPLE_INTERVAL_MS 100
 #define RSSI_HISTORY_SIZE       100
@@ -40,70 +41,19 @@
 #define FLIP_LORA_TX_POWER_DBM 0
 
 // ========================================
-// APPLICATION STATE
-// ========================================
-
-typedef enum {
-    FlipLoRaScreenMain,
-    FlipLoRaScreenRssi,
-} FlipLoRaScreen;
-
-typedef enum {
-    FlipLoRaRadioIdle,
-    FlipLoRaRadioRx,
-    FlipLoRaRadioTx,
-} FlipLoRaRadioState;
-
-typedef struct {
-    FuriMutex* mutex;
-
-    bool running;
-    bool rx_active;
-    bool error;
-
-    FlipLoRaScreen screen;
-
-    uint32_t preambles;
-    uint32_t packets;
-    uint32_t crc_errors;
-    uint32_t header_errors;
-
-    float rssi;
-    float snr;
-    float signal_rssi;
-
-    uint8_t payload_length;
-    uint16_t last_irq;
-
-    uint8_t payload[MAX_PAYLOAD_SIZE];
-
-    FlipLoRaRadioState radio_state;
-
-    // Live RSSI.
-    float instant_rssi;
-    bool instant_rssi_valid;
-
-    float rssi_history[RSSI_HISTORY_SIZE];
-
-    size_t rssi_head;
-    size_t rssi_count;
-
-} FlipLoRaState;
-
-// ========================================
 // RSSI HISTORY
 // ========================================
 
 static void flip_lora_push_rssi(FlipLoRaState* state, float rssi) {
-    state->instant_rssi = rssi;
-    state->instant_rssi_valid = true;
+    state->rssi.instant = rssi;
+    state->rssi.valid = true;
 
-    state->rssi_history[state->rssi_head] = rssi;
+    state->rssi.history[state->rssi.head] = rssi;
 
-    state->rssi_head = (state->rssi_head + 1) % RSSI_HISTORY_SIZE;
+    state->rssi.head = (state->rssi.head + 1) % RSSI_HISTORY_SIZE;
 
-    if(state->rssi_count < RSSI_HISTORY_SIZE) {
-        state->rssi_count++;
+    if(state->rssi.count < RSSI_HISTORY_SIZE) {
+        state->rssi.count++;
     }
 }
 
@@ -140,8 +90,16 @@ static void flip_lora_draw_main(Canvas* canvas, const FlipLoRaState* state) {
 
     if(state->error) {
         status = "ERROR";
-    } else if(state->rx_active) {
-        status = "RX ON";
+    } else {
+        switch(state->radio_state) {
+        case FlipLoRaRadioIdle:
+            status = "IDLE";
+        case FlipLoRaRadioRx:
+            status = "RX";
+        case FlipLoRaRadioTx:
+            status = "TX";
+            break;
+        }
     }
 
     canvas_draw_str(canvas, 91, 10, status);
@@ -154,17 +112,22 @@ static void flip_lora_draw_main(Canvas* canvas, const FlipLoRaState* state) {
         buffer,
         sizeof(buffer),
         "Pre:%lu Pkt:%lu",
-        (unsigned long)state->preambles,
-        (unsigned long)state->packets);
+        (unsigned long)state->stats.preambles,
+        (unsigned long)state->stats.packets);
 
     canvas_draw_str(canvas, 2, 33, buffer);
 
     if(state->error) {
         snprintf(buffer, sizeof(buffer), "Radio operation failed");
-    } else if(state->packets > 0) {
-        snprintf(buffer, sizeof(buffer), "RSSI:%d SNR:%d", (int)state->rssi, (int)state->snr);
-    } else if(state->instant_rssi_valid) {
-        snprintf(buffer, sizeof(buffer), "Live RSSI: %d dBm", (int)state->instant_rssi);
+    } else if(state->stats.packets > 0) {
+        snprintf(
+            buffer,
+            sizeof(buffer),
+            "RSSI:%d SNR:%d",
+            (int)state->received.rssi,
+            (int)state->received.snr);
+    } else if(state->rssi.valid) {
+        snprintf(buffer, sizeof(buffer), "Live RSSI: %d dBm", (int)state->rssi.instant);
     } else {
         snprintf(buffer, sizeof(buffer), "Waiting for packets...");
     }
@@ -175,8 +138,8 @@ static void flip_lora_draw_main(Canvas* canvas, const FlipLoRaState* state) {
         buffer,
         sizeof(buffer),
         "CRC:%lu IRQ:%04X",
-        (unsigned long)state->crc_errors,
-        (unsigned int)state->last_irq);
+        (unsigned long)state->stats.crc_errors,
+        (unsigned int)state->stats.last_irq);
 
     canvas_draw_str(canvas, 2, 53, buffer);
 
@@ -198,8 +161,8 @@ static void flip_lora_draw_rssi(Canvas* canvas, const FlipLoRaState* state) {
 
     if(state->error) {
         snprintf(buffer, sizeof(buffer), "Radio error");
-    } else if(state->instant_rssi_valid) {
-        snprintf(buffer, sizeof(buffer), "RSSI: %d dBm", (int)state->instant_rssi);
+    } else if(state->rssi.valid) {
+        snprintf(buffer, sizeof(buffer), "RSSI: %d dBm", (int)state->rssi.instant);
     }
 
     canvas_draw_str(canvas, 2, 10, buffer);
@@ -225,24 +188,24 @@ static void flip_lora_draw_rssi(Canvas* canvas, const FlipLoRaState* state) {
     }
 
     // Draw circular history.
-    if(state->rssi_count > 0) {
+    if(state->rssi.count > 0) {
         size_t oldest =
-            (state->rssi_head + RSSI_HISTORY_SIZE - state->rssi_count) % RSSI_HISTORY_SIZE;
+            (state->rssi.head + RSSI_HISTORY_SIZE - state->rssi.count) % RSSI_HISTORY_SIZE;
 
-        uint8_t start_x = graph_right + 1 - state->rssi_count;
+        uint8_t start_x = graph_right + 1 - state->rssi.count;
 
         uint8_t previous_x = start_x;
 
-        uint8_t previous_y = flip_lora_rssi_to_y(state->rssi_history[oldest]);
+        uint8_t previous_y = flip_lora_rssi_to_y(state->rssi.history[oldest]);
 
         canvas_draw_dot(canvas, previous_x, previous_y);
 
-        for(size_t i = 1; i < state->rssi_count; i++) {
+        for(size_t i = 1; i < state->rssi.count; i++) {
             size_t index = (oldest + i) % RSSI_HISTORY_SIZE;
 
             uint8_t x = start_x + i;
 
-            uint8_t y = flip_lora_rssi_to_y(state->rssi_history[index]);
+            uint8_t y = flip_lora_rssi_to_y(state->rssi.history[index]);
 
             canvas_draw_line(canvas, previous_x, previous_y, x, y);
 
@@ -506,30 +469,30 @@ static bool flip_lora_process_irq(FlipLoRaState* state, uint16_t irq) {
     // Update shared application state.
     furi_mutex_acquire(state->mutex, FuriWaitForever);
 
-    state->last_irq = irq;
+    state->stats.last_irq = irq;
 
     if(irq & SX1262_IRQ_PREAMBLE_DETECTED) {
-        state->preambles++;
+        state->stats.preambles++;
     }
 
     if(irq & SX1262_IRQ_CRC_ERROR) {
-        state->crc_errors++;
+        state->stats.crc_errors++;
     }
 
     if(irq & SX1262_IRQ_HEADER_ERROR) {
-        state->header_errors++;
+        state->stats.header_errors++;
     }
 
     if(valid_packet) {
-        state->packets++;
+        state->stats.packets++;
 
-        state->rssi = packet_status.rssi;
-        state->snr = packet_status.snr;
-        state->signal_rssi = packet_status.signal_rssi;
+        state->received.rssi = packet_status.rssi;
+        state->received.snr = packet_status.snr;
+        state->received.signal_rssi = packet_status.signal_rssi;
 
-        state->payload_length = rx_status.payload_length;
+        state->received.payload_length = rx_status.payload_length;
 
-        memcpy(state->payload, payload, rx_status.payload_length);
+        memcpy(state->received.payload, payload, rx_status.payload_length);
     }
 
     furi_mutex_release(state->mutex);
@@ -586,10 +549,12 @@ int32_t flip_lora_app(void* p) {
     FlipLoRaState state = {
         .running = true,
         .screen = FlipLoRaScreenMain,
+        .radio_state = FlipLoRaRadioIdle,
     };
 
     state.mutex = furi_mutex_alloc(FuriMutexTypeNormal);
 
+    // Initialize GUI.
     ViewPort* view_port = view_port_alloc();
 
     view_port_draw_callback_set(view_port, flip_lora_draw_callback, &state);
@@ -600,14 +565,15 @@ int32_t flip_lora_app(void* p) {
 
     gui_add_view_port(gui, view_port, GuiLayerFullscreen);
 
-    // Initialize external SX1262.
+    // Initialize radio.
     sx1262_init();
 
     bool radio_ready = flip_lora_radio_init();
 
     furi_mutex_acquire(state.mutex, FuriWaitForever);
 
-    state.rx_active = radio_ready;
+    state.radio_state = radio_ready ? FlipLoRaRadioRx : FlipLoRaRadioIdle;
+
     state.error = !radio_ready;
 
     furi_mutex_release(state.mutex);
@@ -616,20 +582,13 @@ int32_t flip_lora_app(void* p) {
 
     uint32_t last_rssi_tick = furi_get_tick();
 
-    const uint32_t rssi_interval_ticks = furi_ms_to_ticks(RSSI_SAMPLE_INTERVAL_MS);
-
     FlipLoRaScreen previous_screen = FlipLoRaScreenMain;
 
-    // ========================================
-    // EVENT LOOP
-    // ========================================
-
+    // Event loop.
     while(true) {
         furi_mutex_acquire(state.mutex, FuriWaitForever);
 
         bool running = state.running;
-        bool rx_active = state.rx_active;
-
         FlipLoRaScreen screen = state.screen;
 
         furi_mutex_release(state.mutex);
@@ -638,79 +597,22 @@ int32_t flip_lora_app(void* p) {
             break;
         }
 
-        bool redraw = false;
+        bool redraw = screen != previous_screen;
+        previous_screen = screen;
 
-        if(screen != previous_screen) {
-            previous_screen = screen;
+        if(!flip_lora_radio_poll(&state, &last_rssi_tick, &redraw)) {
+            flip_lora_radio_handle_error(&state);
             redraw = true;
-        }
-
-        if(rx_active) {
-            uint16_t irq = 0;
-
-            bool success = sx1262_get_irq_status(&irq);
-
-            // Process received packets first.
-            if(success && irq != SX1262_IRQ_NONE) {
-                success = flip_lora_process_irq(&state, irq);
-
-                redraw = true;
-            }
-
-            // Sample live RSSI.
-            uint32_t now = furi_get_tick();
-
-            if(success && (uint32_t)(now - last_rssi_tick) >= rssi_interval_ticks) {
-                float rssi = 0;
-
-                if(sx1262_get_rssi_inst(&rssi)) {
-                    furi_mutex_acquire(state.mutex, FuriWaitForever);
-
-                    flip_lora_push_rssi(&state, rssi);
-
-                    furi_mutex_release(state.mutex);
-
-                    redraw = true;
-                } else {
-                    furi_mutex_acquire(state.mutex, FuriWaitForever);
-
-                    state.instant_rssi_valid = false;
-
-                    furi_mutex_release(state.mutex);
-
-                    redraw = true;
-                }
-
-                last_rssi_tick = now;
-            }
-
-            if(!success) {
-                FURI_LOG_E(TAG, "Radio operation failed");
-
-                sx1262_set_standby(SX1262_STDBY_RC);
-
-                furi_mutex_acquire(state.mutex, FuriWaitForever);
-
-                state.rx_active = false;
-                state.error = true;
-
-                furi_mutex_release(state.mutex);
-
-                redraw = true;
-            }
         }
 
         if(redraw) {
             view_port_update(view_port);
         }
 
-        furi_delay_ms(RX_POLL_INTERVAL_MS);
+        furi_delay_ms(RADIO_POLL_INTERVAL_MS);
     }
 
-    // ========================================
-    // CLEANUP
-    // ========================================
-
+    // Cleanup.
     if(!sx1262_set_standby(SX1262_STDBY_RC)) {
         FURI_LOG_W(TAG, "Standby failed");
     }
@@ -718,13 +620,10 @@ int32_t flip_lora_app(void* p) {
     sx1262_deinit();
 
     view_port_enabled_set(view_port, false);
-
     gui_remove_view_port(gui, view_port);
-
     view_port_free(view_port);
 
     furi_record_close(RECORD_GUI);
-
     furi_mutex_free(state.mutex);
 
     FURI_LOG_I(TAG, "FLIPLORA CLOSED");
