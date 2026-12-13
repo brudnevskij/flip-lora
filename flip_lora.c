@@ -541,6 +541,11 @@ static bool flip_lora_radio_init(void) {
         return false;
     }
 
+    if(!sx1262_set_pa_config(SX1262_PA_DUTY_CYCLE_14_DBM, SX1262_PA_HP_MAX_14_DBM)) {
+        FURI_LOG_E(TAG, "Failed to configure PA");
+        return false;
+    }
+
     // Meshtastic configuration.
     if(!sx1262_set_packet_type(PACKET_TYPE_LORA)) {
         FURI_LOG_E(TAG, "Packet type failed");

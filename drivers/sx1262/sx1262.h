@@ -157,3 +157,9 @@ typedef struct {
 bool sx1262_get_lora_packet_status(Sx1262LoraPacketStatus* status);
 
 bool sx1262_get_rssi_inst(float* rssi);
+
+#define SX1262_PA_DUTY_CYCLE_14_DBM 0x02
+#define SX1262_PA_HP_MAX_14_DBM     0x02
+#define SX1262_PA_DEVICE_SEL        0x00
+#define SX1262_PA_LUT               0x01
+bool sx1262_set_pa_config(uint8_t pa_duty_cycle, uint8_t hp_max);
