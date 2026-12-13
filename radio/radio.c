@@ -1,9 +1,9 @@
 #include "radio.h"
 #include "../drivers/sx1262/sx1262.h"
 #include "../storage/packet_logger.h"
-#include <furi_hal_region.h>
 #include <furi_hal.h>
 #include <string.h>
+#include "regulatory.h"
 
 #define TAG "FlipLoRaRadio"
 
@@ -20,6 +20,7 @@
 #define FLIP_LORA_TX_POWER_DBM     0
 #define FLIP_LORA_TX_TIMEOUT_MS    5000U
 #define FLIP_LORA_TX_BUFFER_OFFSET 0x00
+#define FLIP_LORA_BANDWIDTH_HZ     250000UL
 
 static uint32_t last_rssi_tick;
 
@@ -189,6 +190,7 @@ void flip_lora_radio_handle_error(FlipLoRaState* state) {
 
 bool flip_lora_radio_init(FlipLoRaState* state) {
     sx1262_init();
+    regulatory_init();
 
     bool success = flip_lora_radio_configure();
 
@@ -492,8 +494,9 @@ bool flip_lora_radio_transmit(FlipLoRaState* state, const uint8_t* payload, size
         return false;
     }
 
-    if(!furi_hal_region_is_frequency_allowed(MESHTASTIC_FREQUENCY_HZ)) {
-        FURI_LOG_E(TAG, "TX frequency not allowed");
+    if(!regulatory_can_transmit(
+           MESHTASTIC_FREQUENCY_HZ, FLIP_LORA_BANDWIDTH_HZ, FLIP_LORA_TX_POWER_DBM)) {
+        FURI_LOG_W(TAG, "Regulatory check failed");
         return false;
     }
 
@@ -527,6 +530,13 @@ bool flip_lora_radio_transmit(FlipLoRaState* state, const uint8_t* payload, size
         goto error;
     }
 
+    if(!regulatory_reserve_tx(MESHTASTIC_FREQUENCY_HZ, FLIP_LORA_TX_TIMEOUT_MS)) {
+        goto error;
+    }
+
+    if(!sx1262_set_tx(FLIP_LORA_TX_TIMEOUT_MS * SX1262_TIMEOUT_TICKS_PER_MS)) {
+        goto error;
+    }
     // Start transmission.
     if(!sx1262_set_tx(FLIP_LORA_TX_TIMEOUT_MS * SX1262_TIMEOUT_TICKS_PER_MS)) {
         goto error;
