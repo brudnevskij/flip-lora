@@ -49,6 +49,7 @@
 #define SX1262_CMD_READ_BUFFER                0x1E
 #define SX1262_CMD_GET_PACKET_STATUS          0x14
 #define SX1262_CMD_GET_RSSI_INST              0x15
+#define SX1262_CMD_SET_PA_CONFIG              0x95
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -548,4 +549,17 @@ bool sx1262_get_rssi_inst(float* rssi) {
     *rssi = -(float)rx_buffer[2] / 2.0f;
 
     return true;
+}
+
+bool sx1262_set_pa_config(uint8_t pa_duty_cycle, uint8_t hp_max) {
+    if(pa_duty_cycle > 0x04 || hp_max > 0x07) {
+        return false;
+    }
+
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_SET_PA_CONFIG, pa_duty_cycle, hp_max, SX1262_PA_DEVICE_SEL, SX1262_PA_LUT};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
 }
