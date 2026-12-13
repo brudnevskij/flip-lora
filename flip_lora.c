@@ -96,8 +96,10 @@ static void flip_lora_draw_main(Canvas* canvas, const FlipLoRaState* state) {
         switch(state->radio_state) {
         case FlipLoRaRadioIdle:
             status = "IDLE";
+            break;
         case FlipLoRaRadioRx:
             status = "RX";
+            break;
         case FlipLoRaRadioTx:
             status = "TX";
             break;
@@ -120,18 +122,13 @@ static void flip_lora_draw_main(Canvas* canvas, const FlipLoRaState* state) {
     canvas_draw_str(canvas, 2, 33, buffer);
 
     if(state->error) {
-        snprintf(buffer, sizeof(buffer), "Radio operation failed");
-    } else if(state->stats.packets > 0) {
-        snprintf(
-            buffer,
-            sizeof(buffer),
-            "RSSI:%d SNR:%d",
-            (int)state->received.rssi,
-            (int)state->received.snr);
+        snprintf(buffer, sizeof(buffer), "Radio error");
+    } else if(state->radio_state == FlipLoRaRadioTx) {
+        snprintf(buffer, sizeof(buffer), "Transmitting...");
     } else if(state->rssi.valid) {
-        snprintf(buffer, sizeof(buffer), "Live RSSI: %d dBm", (int)state->rssi.instant);
+        snprintf(buffer, sizeof(buffer), "RSSI: %d dBm", (int)state->rssi.instant);
     } else {
-        snprintf(buffer, sizeof(buffer), "Waiting for packets...");
+        snprintf(buffer, sizeof(buffer), "Measuring...");
     }
 
     canvas_draw_str(canvas, 2, 43, buffer);
