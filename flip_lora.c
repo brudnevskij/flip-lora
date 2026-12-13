@@ -45,15 +45,17 @@
 // ========================================
 
 static void flip_lora_push_rssi(FlipLoRaState* state, float rssi) {
-    state->rssi.instant = rssi;
-    state->rssi.valid = true;
+    FlipLoRaRssi* history = &state->rssi;
 
-    state->rssi.history[state->rssi.head] = rssi;
+    history->instant = rssi;
+    history->valid = true;
 
-    state->rssi.head = (state->rssi.head + 1) % RSSI_HISTORY_SIZE;
+    history->history[history->head] = rssi;
 
-    if(state->rssi.count < RSSI_HISTORY_SIZE) {
-        state->rssi.count++;
+    history->head = (history->head + 1) % RSSI_HISTORY_SIZE;
+
+    if(history->count < RSSI_HISTORY_SIZE) {
+        history->count++;
     }
 }
 
@@ -540,6 +542,82 @@ static bool flip_lora_process_irq(FlipLoRaState* state, uint16_t irq) {
 // ========================================
 // MAIN APPLICATION
 // ========================================
+static bool flip_lora_radio_poll(FlipLoRaState* state, uint32_t* last_rssi_tick, bool* redraw) {
+    furi_mutex_acquire(state->mutex, FuriWaitForever);
+
+    FlipLoRaRadioState radio_state = state->radio_state;
+    bool error = state->error;
+
+    furi_mutex_release(state->mutex);
+
+    if(error || radio_state == FlipLoRaRadioIdle) {
+        return true;
+    }
+
+    // Poll radio interrupts.
+    uint16_t irq = 0;
+
+    if(!sx1262_get_irq_status(&irq)) {
+        return false;
+    }
+
+    if(irq != SX1262_IRQ_NONE) {
+        if(!flip_lora_process_irq(state, irq)) {
+            return false;
+        }
+
+        *redraw = true;
+    }
+
+    // Refresh mode after IRQ processing.
+    furi_mutex_acquire(state->mutex, FuriWaitForever);
+
+    radio_state = state->radio_state;
+
+    furi_mutex_release(state->mutex);
+
+    // RSSI sampling is only applicable during RX.
+    if(radio_state == FlipLoRaRadioRx) {
+        uint32_t now = furi_get_tick();
+
+        if((uint32_t)(now - *last_rssi_tick) >= furi_ms_to_ticks(RSSI_SAMPLE_INTERVAL_MS)) {
+            float rssi = 0;
+
+            bool success = sx1262_get_rssi_inst(&rssi);
+
+            furi_mutex_acquire(state->mutex, FuriWaitForever);
+
+            if(success) {
+                flip_lora_push_rssi(state, rssi);
+            } else {
+                state->rssi.valid = false;
+            }
+
+            furi_mutex_release(state->mutex);
+
+            *last_rssi_tick = now;
+            *redraw = true;
+        }
+    }
+
+    return true;
+}
+
+static void flip_lora_radio_handle_error(FlipLoRaState* state) {
+    FURI_LOG_E(TAG, "Radio operation failed");
+
+    if(!sx1262_set_standby(SX1262_STDBY_RC)) {
+        FURI_LOG_W(TAG, "Failed to enter standby");
+    }
+
+    furi_mutex_acquire(state->mutex, FuriWaitForever);
+
+    state->radio_state = FlipLoRaRadioIdle;
+    state->error = true;
+    state->rssi.valid = false;
+
+    furi_mutex_release(state->mutex);
+}
 
 int32_t flip_lora_app(void* p) {
     UNUSED(p);
