@@ -25,6 +25,7 @@
 #define SX1262_READ_BUFFER_HEADER_SIZE 3
 #define SX1262_TX_POWER_MIN_DBM        (-9)
 #define SX1262_TX_POWER_MAX_DBM        22
+#define SX1262_TX_TIMEOUT_MAX          0xFFFFFFU
 
 // SPI cmds
 #define SX1262_CMD_GET_DEVICE_ERRORS          0x17
@@ -53,6 +54,7 @@
 #define SX1262_CMD_GET_RSSI_INST              0x15
 #define SX1262_CMD_SET_PA_CONFIG              0x95
 #define SX1262_CMD_SET_TX_PARAMS              0x8E
+#define SX1262_CMD_SET_TX                     0x83
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -580,6 +582,23 @@ bool sx1262_set_tx_params(int8_t power, Sx1262RampTime ramp_time) {
         SX1262_CMD_SET_TX_PARAMS,
         (uint8_t)power,
         (uint8_t)ramp_time,
+    };
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+}
+
+bool sx1262_set_tx(uint32_t timeout) {
+    if(timeout > SX1262_TX_TIMEOUT_MAX) {
+        return false;
+    }
+
+    const uint8_t tx_buffer[] = {
+        SX1262_CMD_SET_TX,
+        (uint8_t)(timeout >> 16),
+        (uint8_t)(timeout >> 8),
+        (uint8_t)timeout,
     };
 
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
