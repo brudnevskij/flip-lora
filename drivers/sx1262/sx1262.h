@@ -162,4 +162,18 @@ bool sx1262_get_rssi_inst(float* rssi);
 #define SX1262_PA_HP_MAX_14_DBM     0x02
 #define SX1262_PA_DEVICE_SEL        0x00
 #define SX1262_PA_LUT               0x01
+
 bool sx1262_set_pa_config(uint8_t pa_duty_cycle, uint8_t hp_max);
+
+typedef enum {
+    SX1262_RAMP_10_US = 0x00,
+    SX1262_RAMP_20_US = 0x01,
+    SX1262_RAMP_40_US = 0x02,
+    SX1262_RAMP_80_US = 0x03,
+    SX1262_RAMP_200_US = 0x04,
+    SX1262_RAMP_800_US = 0x05,
+    SX1262_RAMP_1700_US = 0x06,
+    SX1262_RAMP_3400_US = 0x07,
+} Sx1262RampTime;
+
+bool sx1262_set_tx_params(int8_t power, Sx1262RampTime ramp_time);
