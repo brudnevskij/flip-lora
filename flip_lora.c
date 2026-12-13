@@ -546,6 +546,11 @@ static bool flip_lora_radio_init(void) {
         return false;
     }
 
+    if(!sx1262_set_tx_params(0, SX1262_RAMP_200_US)) {
+        FURI_LOG_E(TAG, "Failed to configure TX params");
+        return false;
+    }
+
     // Meshtastic configuration.
     if(!sx1262_set_packet_type(PACKET_TYPE_LORA)) {
         FURI_LOG_E(TAG, "Packet type failed");
