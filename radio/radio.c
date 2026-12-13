@@ -4,6 +4,7 @@
 #include <furi_hal.h>
 #include <string.h>
 #include "regulatory.h"
+#include "airtime.h"
 
 #define TAG "FlipLoRaRadio"
 
@@ -21,6 +22,14 @@
 #define FLIP_LORA_TX_TIMEOUT_MS    5000U
 #define FLIP_LORA_TX_BUFFER_OFFSET 0x00
 #define FLIP_LORA_BANDWIDTH_HZ     250000UL
+#define FLIP_LORA_SF               11U
+#define FLIP_LORA_BANDWIDTH_HZ     250000UL
+#define FLIP_LORA_CR               1U
+#define FLIP_LORA_CRC_ENABLED      true
+#define FLIP_LORA_IMPLICIT         false
+#define FLIP_LORA_LDRO             false
+
+#define FLIP_LORA_TX_MARGIN_MS 100U
 
 static uint32_t last_rssi_tick;
 
@@ -486,7 +495,8 @@ bool flip_lora_radio_transmit(FlipLoRaState* state, const uint8_t* payload, size
 
     furi_mutex_acquire(state->mutex, FuriWaitForever);
 
-    bool can_transmit = !state->error && state->radio_state == FlipLoRaRadioRx;
+    bool can_transmit = !state->error && (state->radio_state == FlipLoRaRadioRx ||
+                                          state->radio_state == FlipLoRaRadioIdle);
 
     furi_mutex_release(state->mutex);
 
@@ -494,20 +504,42 @@ bool flip_lora_radio_transmit(FlipLoRaState* state, const uint8_t* payload, size
         return false;
     }
 
+    // Calculate packet airtime.
+    uint32_t airtime_ms = lora_airtime_ms(
+        (uint8_t)size,
+        FLIP_LORA_SF,
+        FLIP_LORA_BANDWIDTH_HZ,
+        FLIP_LORA_CR,
+        MESHTASTIC_PREAMBLE,
+        FLIP_LORA_CRC_ENABLED,
+        FLIP_LORA_IMPLICIT,
+        FLIP_LORA_LDRO);
+
+    if(airtime_ms == 0) {
+        return false;
+    }
+
+    uint32_t timeout_ms = airtime_ms + FLIP_LORA_TX_MARGIN_MS;
+
+    // Check regulatory restrictions.
     if(!regulatory_can_transmit(
            MESHTASTIC_FREQUENCY_HZ, FLIP_LORA_BANDWIDTH_HZ, FLIP_LORA_TX_POWER_DBM)) {
         FURI_LOG_W(TAG, "Regulatory check failed");
         return false;
     }
 
-    // Stop continuous reception.
+    // Enter standby.
     if(!sx1262_set_standby(SX1262_STDBY_RC)) {
         goto error;
     }
 
-    // Configure the actual outgoing payload length.
+    // Configure outgoing packet.
     if(!sx1262_set_lora_packet_params(
-           MESHTASTIC_PREAMBLE, SX1262_LORA_HEADER_EXPLICIT, (uint8_t)size, true, false)) {
+           MESHTASTIC_PREAMBLE,
+           SX1262_LORA_HEADER_EXPLICIT,
+           (uint8_t)size,
+           FLIP_LORA_CRC_ENABLED,
+           false)) {
         goto error;
     }
 
@@ -530,15 +562,13 @@ bool flip_lora_radio_transmit(FlipLoRaState* state, const uint8_t* payload, size
         goto error;
     }
 
-    if(!regulatory_reserve_tx(MESHTASTIC_FREQUENCY_HZ, FLIP_LORA_TX_TIMEOUT_MS)) {
+    // Reserve transmission airtime.
+    if(!regulatory_reserve_tx(MESHTASTIC_FREQUENCY_HZ, timeout_ms)) {
         goto error;
     }
 
-    if(!sx1262_set_tx(FLIP_LORA_TX_TIMEOUT_MS * SX1262_TIMEOUT_TICKS_PER_MS)) {
-        goto error;
-    }
     // Start transmission.
-    if(!sx1262_set_tx(FLIP_LORA_TX_TIMEOUT_MS * SX1262_TIMEOUT_TICKS_PER_MS)) {
+    if(!sx1262_set_tx(timeout_ms * SX1262_TIMEOUT_TICKS_PER_MS)) {
         goto error;
     }
 
@@ -549,7 +579,12 @@ bool flip_lora_radio_transmit(FlipLoRaState* state, const uint8_t* payload, size
 
     furi_mutex_release(state->mutex);
 
-    FURI_LOG_I(TAG, "TX started: %u bytes", (unsigned int)size);
+    FURI_LOG_I(
+        TAG,
+        "TX started: %u bytes, airtime: %lu ms, timeout: %lu ms",
+        (unsigned int)size,
+        (unsigned long)airtime_ms,
+        (unsigned long)timeout_ms);
 
     return true;
 
