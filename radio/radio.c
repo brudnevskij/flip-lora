@@ -1,7 +1,7 @@
 #include "radio.h"
 #include "../drivers/sx1262/sx1262.h"
 #include "../storage/packet_logger.h"
-
+#include <furi_hal_region.h>
 #include <furi_hal.h>
 #include <string.h>
 
@@ -17,7 +17,9 @@
 
 #define RSSI_SAMPLE_INTERVAL_MS 100
 
-#define FLIP_LORA_TX_POWER_DBM 0
+#define FLIP_LORA_TX_POWER_DBM     0
+#define FLIP_LORA_TX_TIMEOUT_MS    5000U
+#define FLIP_LORA_TX_BUFFER_OFFSET 0x00
 
 static uint32_t last_rssi_tick;
 
@@ -213,7 +215,7 @@ void flip_lora_radio_deinit(void) {
     sx1262_deinit();
 }
 
-static bool flip_lora_process_irq(FlipLoRaState* state, uint16_t irq) {
+static bool flip_lora_process_rx_irq(FlipLoRaState* state, uint16_t irq) {
     bool valid_packet = (irq & SX1262_IRQ_RX_DONE) &&
                         !(irq & (SX1262_IRQ_CRC_ERROR | SX1262_IRQ_HEADER_ERROR));
 
@@ -312,6 +314,40 @@ static bool flip_lora_process_irq(FlipLoRaState* state, uint16_t irq) {
     return true;
 }
 
+static bool flip_lora_process_tx_irq(FlipLoRaState* state, uint16_t irq) {
+    if(!sx1262_clear_irq_status(irq)) {
+        return false;
+    }
+
+    bool tx_done = (irq & SX1262_IRQ_TX_DONE) != 0;
+    bool timeout = (irq & SX1262_IRQ_TIMEOUT) != 0;
+
+    furi_mutex_acquire(state->mutex, FuriWaitForever);
+
+    state->stats.last_irq = irq;
+
+    if(tx_done) {
+        state->stats.tx_packets++;
+    } else if(timeout) {
+        state->stats.tx_timeouts++;
+    }
+
+    furi_mutex_release(state->mutex);
+
+    if(tx_done) {
+        FURI_LOG_I(TAG, "Transmission successful");
+    } else if(timeout) {
+        FURI_LOG_W(TAG, "Transmission timed out");
+    }
+
+    // Return to continuous reception.
+    if(tx_done || timeout) {
+        return flip_lora_radio_start_rx(state);
+    }
+
+    return true;
+}
+
 bool flip_lora_radio_poll(FlipLoRaState* state, bool* redraw) {
     furi_mutex_acquire(state->mutex, FuriWaitForever);
 
@@ -332,7 +368,23 @@ bool flip_lora_radio_poll(FlipLoRaState* state, bool* redraw) {
     }
 
     if(irq != SX1262_IRQ_NONE) {
-        if(!flip_lora_process_irq(state, irq)) {
+        bool success = false;
+
+        switch(radio_state) {
+        case FlipLoRaRadioRx:
+            success = flip_lora_process_rx_irq(state, irq);
+            break;
+
+        case FlipLoRaRadioTx:
+            success = flip_lora_process_tx_irq(state, irq);
+            break;
+
+        case FlipLoRaRadioIdle:
+            success = sx1262_clear_irq_status(irq);
+            break;
+        }
+
+        if(!success) {
             return false;
         }
 
@@ -417,6 +469,77 @@ bool flip_lora_radio_start_rx(FlipLoRaState* state) {
     last_rssi_tick = furi_get_tick();
 
     FURI_LOG_I(TAG, "RX started");
+
+    return true;
+
+error:
+    flip_lora_radio_handle_error(state);
+    return false;
+}
+
+bool flip_lora_radio_transmit(FlipLoRaState* state, const uint8_t* payload, size_t size) {
+    if(!payload || size == 0 || size > MAX_PAYLOAD_SIZE) {
+        return false;
+    }
+
+    furi_mutex_acquire(state->mutex, FuriWaitForever);
+
+    bool can_transmit = !state->error && state->radio_state == FlipLoRaRadioRx;
+
+    furi_mutex_release(state->mutex);
+
+    if(!can_transmit) {
+        return false;
+    }
+
+    if(!furi_hal_region_is_frequency_allowed(MESHTASTIC_FREQUENCY_HZ)) {
+        FURI_LOG_E(TAG, "TX frequency not allowed");
+        return false;
+    }
+
+    // Stop continuous reception.
+    if(!sx1262_set_standby(SX1262_STDBY_RC)) {
+        goto error;
+    }
+
+    // Configure the actual outgoing payload length.
+    if(!sx1262_set_lora_packet_params(
+           MESHTASTIC_PREAMBLE, SX1262_LORA_HEADER_EXPLICIT, (uint8_t)size, true, false)) {
+        goto error;
+    }
+
+    // Write payload into radio memory.
+    if(!sx1262_write_buffer(FLIP_LORA_TX_BUFFER_OFFSET, payload, (uint8_t)size)) {
+        goto error;
+    }
+
+    // Enable TX-related interrupts.
+    if(!sx1262_set_dio_irq_params(
+           SX1262_IRQ_TX_DONE | SX1262_IRQ_TIMEOUT,
+           SX1262_IRQ_NONE,
+           SX1262_IRQ_NONE,
+           SX1262_IRQ_NONE)) {
+        goto error;
+    }
+
+    // Clear stale interrupts.
+    if(!sx1262_clear_irq_status(SX1262_IRQ_ALL)) {
+        goto error;
+    }
+
+    // Start transmission.
+    if(!sx1262_set_tx(FLIP_LORA_TX_TIMEOUT_MS * SX1262_TIMEOUT_TICKS_PER_MS)) {
+        goto error;
+    }
+
+    furi_mutex_acquire(state->mutex, FuriWaitForever);
+
+    state->radio_state = FlipLoRaRadioTx;
+    state->rssi.valid = false;
+
+    furi_mutex_release(state->mutex);
+
+    FURI_LOG_I(TAG, "TX started: %u bytes", (unsigned int)size);
 
     return true;
 
