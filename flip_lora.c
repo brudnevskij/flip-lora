@@ -48,6 +48,12 @@ typedef enum {
     FlipLoRaScreenRssi,
 } FlipLoRaScreen;
 
+typedef enum {
+    FlipLoRaRadioIdle,
+    FlipLoRaRadioRx,
+    FlipLoRaRadioTx,
+} FlipLoRaRadioState;
+
 typedef struct {
     FuriMutex* mutex;
 
@@ -71,6 +77,8 @@ typedef struct {
 
     uint8_t payload[MAX_PAYLOAD_SIZE];
 
+    FlipLoRaRadioState radio_state;
+
     // Live RSSI.
     float instant_rssi;
     bool instant_rssi_valid;
@@ -79,17 +87,6 @@ typedef struct {
 
     size_t rssi_head;
     size_t rssi_count;
-
-    // RF self-test.
-    bool rf_test_requested;
-    bool rf_test_active;
-    bool rf_test_completed;
-    bool rf_test_success;
-
-    float rf_test_baseline;
-    float rf_test_peak;
-
-    uint32_t last_rf_test_tick;
 
 } FlipLoRaState;
 
@@ -201,12 +198,8 @@ static void flip_lora_draw_rssi(Canvas* canvas, const FlipLoRaState* state) {
 
     if(state->error) {
         snprintf(buffer, sizeof(buffer), "Radio error");
-    } else if(state->rf_test_active) {
-        snprintf(buffer, sizeof(buffer), "RF TEST ACTIVE");
     } else if(state->instant_rssi_valid) {
         snprintf(buffer, sizeof(buffer), "RSSI: %d dBm", (int)state->instant_rssi);
-    } else {
-        snprintf(buffer, sizeof(buffer), "Measuring...");
     }
 
     canvas_draw_str(canvas, 2, 10, buffer);
@@ -263,22 +256,6 @@ static void flip_lora_draw_rssi(Canvas* canvas, const FlipLoRaState* state) {
 
     canvas_draw_str(canvas, 2, 63, "< Main");
 
-    if(state->rf_test_active) {
-        snprintf(buffer, sizeof(buffer), "Testing...");
-    } else if(state->rf_test_completed) {
-        if(state->rf_test_success) {
-            snprintf(
-                buffer,
-                sizeof(buffer),
-                "Delta:%d dB",
-                (int)(state->rf_test_peak - state->rf_test_baseline));
-        } else {
-            snprintf(buffer, sizeof(buffer), "Test failed");
-        }
-    } else {
-        snprintf(buffer, sizeof(buffer), "OK: Test");
-    }
-
     canvas_draw_str_aligned(canvas, 126, 63, AlignRight, AlignBottom, buffer);
 }
 
@@ -333,9 +310,6 @@ static void flip_lora_input_callback(InputEvent* event, void* context) {
         break;
 
     case InputKeyOk:
-        if(state->screen == FlipLoRaScreenRssi && state->rx_active && !state->rf_test_active) {
-            state->rf_test_requested = true;
-        }
         break;
 
     default:
@@ -343,154 +317,6 @@ static void flip_lora_input_callback(InputEvent* event, void* context) {
     }
 
     furi_mutex_release(state->mutex);
-}
-
-// ========================================
-// RF SELF-TEST
-// ========================================
-
-static bool flip_lora_switch_frequency(uint32_t frequency) {
-    if(!sx1262_set_standby(SX1262_STDBY_RC)) {
-        return false;
-    }
-
-    if(!sx1262_set_rf_frequency(frequency)) {
-        return false;
-    }
-
-    if(!sx1262_clear_irq_status(SX1262_IRQ_ALL)) {
-        return false;
-    }
-
-    if(!sx1262_set_rx(SX1262_RX_CONTINUOUS)) {
-        return false;
-    }
-
-    furi_delay_ms(10);
-
-    return true;
-}
-
-static bool flip_lora_rf_self_test(FlipLoRaState* state) {
-    bool success = false;
-    bool frequency_changed = false;
-    bool restore_success = true;
-
-    float baseline = 0;
-    float peak = 0;
-
-    furi_mutex_acquire(state->mutex, FuriWaitForever);
-
-    state->rf_test_active = true;
-    state->rf_test_completed = false;
-    state->rf_test_success = false;
-
-    furi_mutex_release(state->mutex);
-
-    // Check regional restrictions.
-    if(!furi_hal_region_is_frequency_allowed(RF_TEST_FREQUENCY_HZ)) {
-        FURI_LOG_E(TAG, "RF test frequency not allowed");
-        goto finish;
-    }
-
-    // Temporarily retune SX1262.
-    frequency_changed = true;
-
-    if(!flip_lora_switch_frequency(RF_TEST_FREQUENCY_HZ)) {
-        FURI_LOG_E(TAG, "Test frequency switch failed");
-        goto finish;
-    }
-
-    // Measure background RSSI at the test frequency.
-    if(!sx1262_get_rssi_inst(&baseline)) {
-        FURI_LOG_E(TAG, "Baseline RSSI failed");
-        goto finish;
-    }
-
-    // Configure internal CC1101.
-    furi_hal_subghz_reset();
-
-    furi_hal_subghz_load_custom_preset(subghz_device_cc1101_preset_ook_650khz_async_regs);
-
-    const uint8_t pa_table[8] = {0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
-
-    furi_hal_subghz_load_patable(pa_table);
-
-    furi_hal_subghz_set_frequency_and_path(RF_TEST_FREQUENCY_HZ);
-
-    const GpioPin* tx_gpio = furi_hal_subghz_get_data_gpio();
-
-    furi_hal_gpio_init(tx_gpio, GpioModeOutputPushPull, GpioPullNo, GpioSpeedLow);
-
-    furi_hal_gpio_write(tx_gpio, false);
-
-    // Generate a brief test signal.
-    if(furi_hal_subghz_tx()) {
-        furi_hal_gpio_write(tx_gpio, true);
-
-        furi_delay_ms(20);
-
-        success = sx1262_get_rssi_inst(&peak);
-
-        furi_hal_gpio_write(tx_gpio, false);
-    } else {
-        FURI_LOG_E(TAG, "CC1101 TX failed");
-    }
-
-    // Stop CC1101 transmission.
-    furi_hal_gpio_write(tx_gpio, false);
-
-    furi_hal_subghz_idle();
-
-    furi_hal_gpio_init(tx_gpio, GpioModeAnalog, GpioPullNo, GpioSpeedLow);
-
-    furi_hal_subghz_sleep();
-
-finish:
-
-    // Restore normal Meshtastic reception,
-    // even if the test failed.
-    if(frequency_changed) {
-        restore_success = flip_lora_switch_frequency(MESHTASTIC_FREQUENCY_HZ);
-
-        if(!restore_success) {
-            FURI_LOG_E(TAG, "Frequency restoration failed");
-            success = false;
-        }
-    }
-
-    // Update GUI state.
-    furi_mutex_acquire(state->mutex, FuriWaitForever);
-
-    state->rf_test_active = false;
-    state->rf_test_completed = true;
-    state->rf_test_success = success;
-
-    state->rf_test_baseline = baseline;
-    state->rf_test_peak = peak;
-
-    state->last_rf_test_tick = furi_get_tick();
-
-    if(!restore_success) {
-        state->rx_active = false;
-        state->error = true;
-        state->instant_rssi_valid = false;
-    }
-
-    furi_mutex_release(state->mutex);
-
-    if(success) {
-        FURI_LOG_I(
-            TAG,
-            "RF test: base=%d peak=%d delta=%d dB",
-            (int)baseline,
-            (int)peak,
-            (int)(peak - baseline));
-    } else {
-        FURI_LOG_W(TAG, "RF self-test failed");
-    }
-
-    return success;
 }
 
 // ========================================
@@ -792,8 +618,6 @@ int32_t flip_lora_app(void* p) {
 
     const uint32_t rssi_interval_ticks = furi_ms_to_ticks(RSSI_SAMPLE_INTERVAL_MS);
 
-    const uint32_t test_cooldown_ticks = furi_ms_to_ticks(RF_TEST_COOLDOWN_MS);
-
     FlipLoRaScreen previous_screen = FlipLoRaScreenMain;
 
     // ========================================
@@ -807,14 +631,6 @@ int32_t flip_lora_app(void* p) {
         bool rx_active = state.rx_active;
 
         FlipLoRaScreen screen = state.screen;
-
-        bool test_requested = state.rf_test_requested;
-
-        bool test_completed = state.rf_test_completed;
-
-        uint32_t last_test_tick = state.last_rf_test_tick;
-
-        state.rf_test_requested = false;
 
         furi_mutex_release(state.mutex);
 
@@ -841,19 +657,8 @@ int32_t flip_lora_app(void* p) {
                 redraw = true;
             }
 
-            uint32_t now = furi_get_tick();
-
-            // Execute requested RF self-test.
-            if(success && test_requested) {
-                if(!test_completed || (uint32_t)(now - last_test_tick) >= test_cooldown_ticks) {
-                    flip_lora_rf_self_test(&state);
-
-                    redraw = true;
-                }
-            }
-
             // Sample live RSSI.
-            now = furi_get_tick();
+            uint32_t now = furi_get_tick();
 
             if(success && (uint32_t)(now - last_rssi_tick) >= rssi_interval_ticks) {
                 float rssi = 0;
