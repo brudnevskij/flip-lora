@@ -52,25 +52,73 @@
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
-//static const GpioPin* const dio1_pin = &gpio_ext_pc1;
+static const GpioPin* const rxen_pin = &gpio_ext_pc0;
+static const GpioPin* const txen_pin = &gpio_usart_rx;
 
 static const FuriHalSpiBusHandle* const spi_bus_handle = &furi_hal_spi_bus_handle_external;
 
+typedef enum {
+    SX1262_RF_SWITCH_OFF,
+    SX1262_RF_SWITCH_RX,
+    SX1262_RF_SWITCH_TX,
+} Sx1262RfSwitchMode;
+
+static void sx1262_set_rf_switch(Sx1262RfSwitchMode mode) {
+    // Disable both paths before switching.
+    furi_hal_gpio_write(rxen_pin, false);
+    furi_hal_gpio_write(txen_pin, false);
+
+    switch(mode) {
+    case SX1262_RF_SWITCH_RX:
+        furi_hal_gpio_write(rxen_pin, true);
+        break;
+
+    case SX1262_RF_SWITCH_TX:
+        furi_hal_gpio_write(txen_pin, true);
+        break;
+
+    case SX1262_RF_SWITCH_OFF:
+        break;
+    }
+}
+
 void sx1262_init(void) {
-    // writing to reset_pin while using
     furi_hal_gpio_write(reset_pin, true);
+
     furi_hal_gpio_init(reset_pin, GpioModeOutputPushPull, GpioPullNo, GpioSpeedLow);
+
     furi_hal_gpio_init(busy_pin, GpioModeInput, GpioPullNo, GpioSpeedLow);
+
+    // Preload output levels.
+    furi_hal_gpio_write(rxen_pin, false);
+    furi_hal_gpio_write(txen_pin, false);
+
+    furi_hal_gpio_init(rxen_pin, GpioModeOutputPushPull, GpioPullNo, GpioSpeedLow);
+
+    furi_hal_gpio_init(txen_pin, GpioModeOutputPushPull, GpioPullNo, GpioSpeedLow);
+
+    sx1262_set_rf_switch(SX1262_RF_SWITCH_OFF);
+
     furi_hal_spi_bus_handle_init(spi_bus_handle);
 }
 
 void sx1262_deinit(void) {
+    sx1262_set_rf_switch(SX1262_RF_SWITCH_OFF);
+
+    furi_hal_gpio_init(rxen_pin, GpioModeAnalog, GpioPullNo, GpioSpeedLow);
+
+    furi_hal_gpio_init(txen_pin, GpioModeAnalog, GpioPullNo, GpioSpeedLow);
+
     furi_hal_gpio_init(busy_pin, GpioModeAnalog, GpioPullNo, GpioSpeedLow);
+
     furi_hal_gpio_init(reset_pin, GpioModeAnalog, GpioPullNo, GpioSpeedLow);
+
     furi_hal_spi_bus_handle_deinit(spi_bus_handle);
 }
 
 bool sx1262_reset(void) {
+    sx1262_set_rf_switch(SX1262_RF_SWITCH_OFF);
+
     furi_hal_gpio_write(reset_pin, false);
     furi_delay_us(RESET_PULSE_US);
     furi_hal_gpio_write(reset_pin, true);
@@ -198,14 +246,17 @@ bool sx1262_set_standby(Sx1262StandbyMode mode) {
         return false;
     }
 
-    const uint8_t tx_buffer[] = {
-        SX1262_CMD_SET_STANDBY,
-        (uint8_t)mode,
-    };
+    const uint8_t tx_buffer[] = {SX1262_CMD_SET_STANDBY, (uint8_t)mode};
 
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
 
-    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
+        return false;
+    }
+
+    sx1262_set_rf_switch(SX1262_RF_SWITCH_OFF);
+
+    return true;
 }
 
 bool sx1262_set_dio2_as_rf_switch_ctrl(bool enable) {
@@ -409,7 +460,14 @@ bool sx1262_set_rx(uint32_t timeout) {
 
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
 
-    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+    sx1262_set_rf_switch(SX1262_RF_SWITCH_RX);
+
+    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
+        sx1262_set_rf_switch(SX1262_RF_SWITCH_OFF);
+        return false;
+    }
+
+    return true;
 }
 
 bool sx1262_get_rx_buffer_status(Sx1262RxBufferStatus* status) {
