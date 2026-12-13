@@ -37,6 +37,8 @@
 #define RF_TEST_COOLDOWN_MS  5000
 #define RF_TEST_FREQUENCY_HZ 868350000UL
 
+#define FLIP_LORA_TX_POWER_DBM 0
+
 // ========================================
 // APPLICATION STATE
 // ========================================
@@ -546,7 +548,7 @@ static bool flip_lora_radio_init(void) {
         return false;
     }
 
-    if(!sx1262_set_tx_params(0, SX1262_RAMP_200_US)) {
+    if(!sx1262_set_tx_params(FLIP_LORA_TX_POWER_DBM, SX1262_RAMP_200_US)) {
         FURI_LOG_E(TAG, "Failed to configure TX params");
         return false;
     }
