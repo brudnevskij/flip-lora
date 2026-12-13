@@ -179,3 +179,5 @@ typedef enum {
 bool sx1262_set_tx_params(int8_t power, Sx1262RampTime ramp_time);
 
 bool sx1262_set_tx(uint32_t timeout);
+
+bool sx1262_write_buffer(uint8_t offset, const uint8_t* data, uint8_t length);
