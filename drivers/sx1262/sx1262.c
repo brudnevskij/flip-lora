@@ -5,27 +5,28 @@
 
 #define TAG "SX1262"
 
-#define RESET_TIMEOUT_MS               100
-#define RESET_PULSE_US                 100
-#define BUSY_POLL_INTERVAL_US          10
-#define SPI_TIMEOUT_MS                 100
-#define TCXO_STARTUP_DELAY             0x000280
+#define RESET_TIMEOUT_MS                100
+#define RESET_PULSE_US                  100
+#define BUSY_POLL_INTERVAL_US           10
+#define SPI_TIMEOUT_MS                  100
+#define TCXO_STARTUP_DELAY              0x000280
 // voltage for 1.7 volts
-#define TCXO_VOLTAGE                   0x01
-#define SX1262_CALIBRATE_ALL           0x7F
-#define CALIBRATION_TIMEOUT_MS         100
-#define SX1262_BUSY_GUARD_DELAY_US     10
-#define SX1262_XTAL_FREQ_HZ            32000000ULL
-#define SX1262_PLL_SHIFT               25
-#define SX1262_REG_LORA_SYNC_WORD_MSB  0x0740
-#define SX1262_REG_LORA_SYNC_WORD_LSB  0x0741
-#define SX1262_REG_IQ_POLARITY         0x0736
-#define SX1262_IQ_POLARITY_MASK        (1U << 2)
-#define SX1262_MAX_PAYLOAD_SIZE        255
-#define SX1262_READ_BUFFER_HEADER_SIZE 3
-#define SX1262_TX_POWER_MIN_DBM        (-9)
-#define SX1262_TX_POWER_MAX_DBM        22
-#define SX1262_TX_TIMEOUT_MAX          0xFFFFFFU
+#define TCXO_VOLTAGE                    0x01
+#define SX1262_CALIBRATE_ALL            0x7F
+#define CALIBRATION_TIMEOUT_MS          100
+#define SX1262_BUSY_GUARD_DELAY_US      10
+#define SX1262_XTAL_FREQ_HZ             32000000ULL
+#define SX1262_PLL_SHIFT                25
+#define SX1262_REG_LORA_SYNC_WORD_MSB   0x0740
+#define SX1262_REG_LORA_SYNC_WORD_LSB   0x0741
+#define SX1262_REG_IQ_POLARITY          0x0736
+#define SX1262_IQ_POLARITY_MASK         (1U << 2)
+#define SX1262_MAX_PAYLOAD_SIZE         255
+#define SX1262_READ_BUFFER_HEADER_SIZE  3
+#define SX1262_TX_POWER_MIN_DBM         (-9)
+#define SX1262_TX_POWER_MAX_DBM         22
+#define SX1262_TX_TIMEOUT_MAX           0xFFFFFFU
+#define SX1262_WRITE_BUFFER_HEADER_SIZE 2
 
 // SPI cmds
 #define SX1262_CMD_GET_DEVICE_ERRORS          0x17
@@ -35,7 +36,6 @@
 #define SX1262_CMD_CALIBRATE                  0x89
 #define SX1262_CMD_SET_STANDBY                0x80
 #define SX1262_CMD_SET_DIO2_AS_RF_SWITCH_CTRL 0x9D
-#define SX1262_CMD_SET_REGULATOR_MODE         0x96
 #define SX1262_CMD_SET_REGULATOR_MODE         0x96
 #define SX1262_CMD_CALIBRATE_IMAGE            0x98
 #define SX1262_CMD_SET_PACKET_TYPE            0x8A
@@ -55,6 +55,8 @@
 #define SX1262_CMD_SET_PA_CONFIG              0x95
 #define SX1262_CMD_SET_TX_PARAMS              0x8E
 #define SX1262_CMD_SET_TX                     0x83
+#define SX1262_CMD_WRITE_BUFFER               0x0E
+#define SX1262_CMD_SET_PACKET_PARAMS          0x8C
 
 static const GpioPin* const reset_pin = &gpio_ext_pc3;
 static const GpioPin* const busy_pin = &gpio_ext_pb2;
@@ -311,8 +313,6 @@ bool sx1262_set_rf_frequency(uint32_t frequency_hz) {
     return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
 }
 
-#define SX1262_CMD_SET_MODULATION_PARAMS 0x8B
-
 bool sx1262_set_lora_modulation_params(
     Sx1262LoraSpreadingFactor sf,
     Sx1262LoraBandwidth bw,
@@ -324,8 +324,6 @@ bool sx1262_set_lora_modulation_params(
 
     return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
 }
-
-#define SX1262_CMD_SET_PACKET_PARAMS 0x8C
 
 bool sx1262_set_lora_packet_params(
     uint16_t preamble_length,
@@ -603,5 +601,31 @@ bool sx1262_set_tx(uint32_t timeout) {
 
     uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
 
-    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer));
+    sx1262_set_rf_switch(SX1262_RF_SWITCH_TX);
+
+    if(!sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, sizeof(tx_buffer))) {
+        sx1262_set_rf_switch(SX1262_RF_SWITCH_OFF);
+        return false;
+    }
+
+    return true;
+}
+
+bool sx1262_write_buffer(uint8_t offset, const uint8_t* data, uint8_t length) {
+    if(!data || length == 0) {
+        return false;
+    }
+
+    uint8_t tx_buffer[SX1262_MAX_PAYLOAD_SIZE + SX1262_WRITE_BUFFER_HEADER_SIZE] = {0};
+
+    uint8_t rx_buffer[sizeof(tx_buffer)] = {0};
+
+    tx_buffer[0] = SX1262_CMD_WRITE_BUFFER;
+    tx_buffer[1] = offset;
+
+    memcpy(tx_buffer + SX1262_WRITE_BUFFER_HEADER_SIZE, data, length);
+
+    size_t transfer_size = length + SX1262_WRITE_BUFFER_HEADER_SIZE;
+
+    return sx1262_transfer(tx_buffer, rx_buffer, SPI_TIMEOUT_MS, transfer_size);
 }
