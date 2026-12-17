@@ -2,7 +2,8 @@ CC      ?= gcc
 CFLAGS  ?= -std=c11 -Wall -Wextra -Wpedantic -Werror -O1 -g -fsanitize=address,undefined
 MT      := ../meshtastic
 
-TESTS   := test_header
+CRYPTO  := ../crypto
+TESTS   := test_header test_aes
 
 .PHONY: test clean
 test: $(TESTS)
@@ -10,6 +11,9 @@ test: $(TESTS)
 
 test_header: test_header.c $(MT)/mt_header.c
 	$(CC) $(CFLAGS) -o $@ $^
+
+test_aes: test_aes.c $(CRYPTO)/aes.c
+	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^)
 
 clean:
 	rm -f $(TESTS)
